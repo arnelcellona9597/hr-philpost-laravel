@@ -222,6 +222,10 @@ class PayrollImport
 
         $parsed = $this->payroll->parseInputs($values, $name);
         $preview = $slip->replicate()->fill($parsed['attributes']);
+
+        if ($parsed['errors'] === [] && $preview->cosPay()['net'] < 0) {
+            $parsed['errors'][] = 'Deductions are higher than the pay (no days yet?), so net pay would be negative.';
+        }
         $fileNet = $cell('net');
         $fileRate = $cell('rate');
 

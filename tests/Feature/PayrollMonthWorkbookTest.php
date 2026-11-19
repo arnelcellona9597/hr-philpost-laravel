@@ -121,6 +121,21 @@ it('checks the monthly workbook, then fills both halves from it', function () {
     $this->post('/payroll/import/commit', ['token' => $check->viewData('token')])->assertSessionHas('flash.message', 'This check has expired. Upload the file again.');
 });
 
+it('skips a row whose deductions exceed its pay and still loads the others', function () {
+    $alegre = novemberSlip($this->second, 'Alegre, James Lie O.');
+    $bancale = novemberSlip($this->second, 'Bancale, Melven Jay P.');
+
+    $check = $this->post('/payroll/import', ['year' => 2026, 'month' => 11, 'file' => novemberWorkbook([
+        ['B' => 2, 'C' => 1, 'E' => 'ALEGRE, JAMES LIE O.', 'G' => 540, 'K' => 10],
+        ['B' => 2, 'C' => 2, 'E' => 'BANCALE, MELVEN JAY P.', 'G' => 540, 'X' => 300],
+    ])])->assertOk()->assertSee('net pay would be negative');
+
+    $this->post('/payroll/import/commit', ['token' => $check->viewData('token')])->assertSessionHas('flash.message', '1 payslip(s) were filled in from the file.');
+
+    expect($alegre->fresh()->batch_label)->toBe('1')
+        ->and($bancale->fresh()->cmpeai_centavos)->toBe(0);
+});
+
 it('leaves a half alone when it is no longer a draft', function () {
     $slip = novemberSlip($this->first, 'Alegre, James Lie O.');
     $this->first->forceFill(['status' => PayrollStatus::Approved])->save();
