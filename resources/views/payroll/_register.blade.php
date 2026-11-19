@@ -26,7 +26,9 @@
     <div style="text-align:center;margin:8pt 0 6pt">
         <div style="font-size:11pt;font-weight:bold">PAYROLL OF CONTRACT OF SERVICE (COS)</div>
         <div style="font-size:9pt;font-weight:bold">{{ $period->titleRange() }}</div>
-        @if ($period->batch)
+        @if ($register['batch_title'] !== '')
+            <div style="font-size:9pt;font-weight:bold">{{ $register['batch_title'] }}</div>
+        @elseif ($period->batch)
             <div style="font-size:9pt;font-weight:bold">BATCH {{ $period->batch }}</div>
         @endif
     </div>
@@ -73,6 +75,31 @@
             {!! $totalRow('GRAND TOTAL ('.$register['count'].' workers)', $register['totals']) !!}
         </tbody>
     </table>
+
+    @if (count($register['groups']) > 0)
+        <table style="border-collapse:collapse;margin-top:14pt;page-break-inside:avoid;font-size:7.5pt">
+            <thead>
+                <tr><th colspan="4" style="{{ $head }}text-align:left">Summary by official station{{ $register['batch_title'] !== '' ? ' — '.$register['batch_title'] : '' }}</th></tr>
+                <tr><th style="{{ $head }}">Official Station</th><th style="{{ $head }}">Workers</th><th style="{{ $head }}">Gross after Deduction (Late)</th><th style="{{ $head }}">Net Pay</th></tr>
+            </thead>
+            <tbody>
+                @foreach ($register['groups'] as $group)
+                    <tr>
+                        <td style="{{ $cell }}">{{ $group['station'] }}</td>
+                        <td style="{{ $num }}">{{ count($group['rows']) }}</td>
+                        <td style="{{ $num }}">{{ number_format($group['totals']['after'] / 100, 2) }}</td>
+                        <td style="{{ $num }}">{{ number_format($group['totals']['net'] / 100, 2) }}</td>
+                    </tr>
+                @endforeach
+                <tr style="font-weight:bold;background:#f3f4f6">
+                    <td style="{{ $cell }}">Grand Total</td>
+                    <td style="{{ $num }}">{{ $register['count'] }}</td>
+                    <td style="{{ $num }}">{{ number_format($register['totals']['after'] / 100, 2) }}</td>
+                    <td style="{{ $num }}">{{ number_format($register['totals']['net'] / 100, 2) }}</td>
+                </tr>
+            </tbody>
+        </table>
+    @endif
 
     @if ($register['signatories'] !== [])
         <table style="width:100%;border-collapse:collapse;margin-top:22pt;page-break-inside:avoid">

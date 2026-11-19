@@ -13,6 +13,7 @@ use App\Services\PayrollWorkbook;
 use App\Services\PdfRenderer;
 use App\Support\Choices;
 use App\Support\HrDate;
+use App\Support\PayrollBatch;
 use App\Support\PayrollMonthly;
 use App\Support\PayrollRegister;
 use App\Support\PayrollReview;
@@ -276,29 +277,33 @@ class PayrollController extends Controller
         ]);
     }
 
-    public function register(PayrollPeriod $period): View
+    public function register(Request $request, PayrollPeriod $period): View
     {
         Gate::authorize('view', $period);
 
         return view('payroll.register', [
             'period' => $period,
-            'register' => PayrollRegister::build($period),
+            'register' => PayrollRegister::build($period, PayrollBatch::filter($request->query('batch'))),
             'letterhead' => $this->letterhead(),
         ]);
     }
 
-    public function registerPdf(PayrollPeriod $period, PdfRenderer $pdf): Response
+    public function registerPdf(Request $request, PayrollPeriod $period, PdfRenderer $pdf): Response
     {
         Gate::authorize('view', $period);
 
-        return $this->pdf($pdf->payrollRegister($period), $pdf->payrollRegisterFilename($period));
+        $batch = PayrollBatch::filter($request->query('batch'));
+
+        return $this->pdf($pdf->payrollRegister($period, $batch), $pdf->payrollRegisterFilename($period, $batch));
     }
 
-    public function export(PayrollPeriod $period, PayrollWorkbook $workbook): StreamedResponse
+    public function export(Request $request, PayrollPeriod $period, PayrollWorkbook $workbook): StreamedResponse
     {
         Gate::authorize('view', $period);
 
-        return $this->xlsx($workbook->export($period), $workbook->filename($period));
+        $batch = PayrollBatch::filter($request->query('batch'));
+
+        return $this->xlsx($workbook->export($period, $batch), $workbook->filename($period, $batch));
     }
 
     public function monthly(int $year, int $month): View
@@ -321,7 +326,10 @@ class PayrollController extends Controller
     {
         Gate::authorize('viewAny', PayrollPeriod::class);
 
-        return $this->xlsx($workbook->monthly(PayrollMonthly::build($year, $month)), sprintf('payroll-summary-%04d-%02d.xlsx', $year, $month));
+        $book = $workbook->monthly(PayrollMonthly::build($year, $month), $workbook->month($year, $month));
+        $book->setActiveSheetIndex(0);
+
+        return $this->xlsx($book, $workbook->monthFilename($year, $month));
     }
 
     /**

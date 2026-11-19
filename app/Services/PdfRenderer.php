@@ -12,6 +12,7 @@ use App\Models\Remittance;
 use App\Models\SiteSetting;
 use App\Support\CertificateBlocks;
 use App\Support\CertificateRenderer;
+use App\Support\PayrollBatch;
 use App\Support\PayrollMonthly;
 use App\Support\PayrollRegister;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -103,13 +104,13 @@ class PdfRenderer
     /**
      * The COS payroll sheet for a period, Legal landscape.
      */
-    public function payrollRegister(PayrollPeriod $period): string
+    public function payrollRegister(PayrollPeriod $period, ?string $batch = null): string
     {
         $logo = $this->logo(SiteSetting::current()->letterhead()['logoId'], CertificateRenderer::LETTERHEAD_LOGO_WIDTH, CertificateRenderer::LETTERHEAD_LOGO_HEIGHT);
 
         return $this->render('pdf.payroll-register', [
             'period' => $period,
-            'register' => PayrollRegister::build($period),
+            'register' => PayrollRegister::build($period, $batch),
             'letterhead' => PayrollRegister::letterhead($logo['src'] ?? null, $logo['size'] ?? null, true),
         ], [1008, 612]);
     }
@@ -129,9 +130,9 @@ class PdfRenderer
         ], [1008, 612]);
     }
 
-    public function payrollRegisterFilename(PayrollPeriod $period): string
+    public function payrollRegisterFilename(PayrollPeriod $period, ?string $batch = null): string
     {
-        return $this->safeName("payroll-sheet-{$period->code}").'.pdf';
+        return $this->safeName("payroll-sheet-{$period->code}".($batch === null ? '' : '-batch-'.($batch === PayrollBatch::NONE ? 'none' : $batch))).'.pdf';
     }
 
     public function payslipFilename(Payslip $payslip): string

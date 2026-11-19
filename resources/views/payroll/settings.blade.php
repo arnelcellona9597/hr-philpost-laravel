@@ -55,6 +55,14 @@
                 <div><label class="label" for="certified_by_title">Position</label><input class="input" id="certified_by_title" name="certified_by_title" value="{{ old('certified_by_title', $settings->certified_by_title) }}" /></div>
                 <div class="sm:col-span-2"><label class="label" for="footer_note">Footer note</label><textarea class="input" id="footer_note" name="footer_note">{{ old('footer_note', $settings->footer_note) }}</textarea></div>
             </fieldset>
+            <fieldset class="card grid gap-4 p-5 sm:grid-cols-2">
+                <legend class="px-1 text-sm font-semibold">Payroll sheet signatories</legend>
+                <p class="text-xs text-muted sm:col-span-2">Printed at the foot of the payroll sheet, its PDF and Excel. Leave all four blank to use the payslip's Prepared by and Certified correct instead.</p>
+                @foreach (\App\Models\PayslipSetting::SHEET_SIGNATORIES as $role => $label)
+                    <div><label class="label" for="sheet_{{ $role }}_by_name">{{ rtrim($label, ':') }}</label><input class="input" id="sheet_{{ $role }}_by_name" name="sheet_{{ $role }}_by_name" maxlength="120" value="{{ old("sheet_{$role}_by_name", $settings->{"sheet_{$role}_by_name"}) }}" /></div>
+                    <div><label class="label" for="sheet_{{ $role }}_by_title">Position</label><input class="input" id="sheet_{{ $role }}_by_title" name="sheet_{{ $role }}_by_title" maxlength="120" value="{{ old("sheet_{$role}_by_title", $settings->{"sheet_{$role}_by_title"}) }}" /></div>
+                @endforeach
+            </fieldset>
             <button class="btn-primary">Save template</button>
         </form>
         <section>
