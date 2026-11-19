@@ -89,6 +89,10 @@ class PayslipSettingsController extends Controller
             'certified_by_name' => $this->text($request, 'certified_by_name', 120),
             'certified_by_title' => $this->text($request, 'certified_by_title', 120),
             'footer_note' => mb_substr((string) $request->input('footer_note'), 0, 600),
+            ...collect(PayslipSetting::SHEET_SIGNATORIES)->keys()->flatMap(fn (string $role): array => [
+                "sheet_{$role}_by_name" => $this->text($request, "sheet_{$role}_by_name", 120),
+                "sheet_{$role}_by_title" => $this->text($request, "sheet_{$role}_by_title", 120),
+            ])->all(),
             'paper_size' => in_array($request->input('paper_size'), ['A4', 'Letter', 'Half-Letter'], true) ? $request->input('paper_size') : 'A4',
         ]);
 

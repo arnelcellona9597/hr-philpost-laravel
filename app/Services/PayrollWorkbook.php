@@ -4,7 +4,11 @@ namespace App\Services;
 
 use App\Models\PayrollPeriod;
 use App\Models\Payslip;
+use App\Support\PayrollBatch;
 use App\Support\PayrollMonthly;
+use App\Support\PayrollRegister;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -63,24 +67,66 @@ class PayrollWorkbook
     /** Columns added up on the total row. */
     private const TOTALS = ['L', 'O', 'T', 'U', 'V', 'W', 'X', 'Y', 'AB'];
 
-    public function export(PayrollPeriod $period): Spreadsheet
+    /**
+     * One payroll half, or one batch of it, as the office prints it: title, workers, grand total, the
+     * signatories and the gross after late by official station.
+     */
+    public function export(PayrollPeriod $period, ?string $batch = null): Spreadsheet
     {
-        $slips = $period->payslips()->orderBy('station')->orderBy('full_name')->get();
+        $slips = PayrollBatch::apply($period->payslips()->orderBy('station')->orderBy('full_name')->get(), $batch);
+        $title = PayrollBatch::title($batch) ?: ($period->batch ? 'BATCH '.$period->batch : '');
 
+        return $this->sheet(strtoupper($period->period_start->format('F Y')), [$period->titleRange(), $title], [$this->half($period) => $slips]);
+    }
+
+    /**
+     * The whole month in one sheet, as in the office's monthly payroll workbook: the 1st half's workers
+     * (Period 1), then the 2nd half's (Period 2), one grand total, the signatories and a summary by
+     * official station for each half.
+     */
+    public function month(int $year, int $month): Spreadsheet
+    {
+        $start = Carbon::create($year, $month, 1);
+        $halves = [];
+
+        foreach (PayrollMonthly::build($year, $month)['periods'] as $half => $period) {
+            $halves[$half] = $period ? $period->payslips()->orderBy('station')->orderBy('full_name')->get() : new Collection;
+        }
+
+        $range = strtoupper($start->format('F')).' 1-'.$start->daysInMonth.', '.$year;
+
+        return $this->sheet(strtoupper($start->format('F Y')), [$range, ''], $halves);
+    }
+
+    public function monthFilename(int $year, int $month): string
+    {
+        return sprintf('payroll-%04d-%02d.xlsx', $year, $month);
+    }
+
+    /**
+     * @param  array{0: string, 1: string}  $titles  rows 2 and 3 (period and batch)
+     * @param  array<int, Collection<int, Payslip>>  $halves  half (1 or 2) => its payslips
+     */
+    private function sheet(string $name, array $titles, array $halves): Spreadsheet
+    {
         $spreadsheet = new Spreadsheet;
-        $sheet = $spreadsheet->getActiveSheet()->setTitle(mb_substr(strtoupper($period->period_start->format('F Y')), 0, 31));
+        $sheet = $spreadsheet->getActiveSheet()->setTitle(mb_substr($name, 0, 31));
 
-        $this->titles($sheet, $period);
+        $this->titles($sheet, $titles);
         $this->headers($sheet);
 
         $row = self::FIRST_ROW;
 
-        foreach ($slips as $index => $slip) {
-            $this->workerRow($sheet, $row, $index + 1, $slip, $period);
-            $row++;
+        foreach ($halves as $half => $slips) {
+            foreach ($slips->values() as $index => $slip) {
+                $this->workerRow($sheet, $row, $index + 1, $slip, $half);
+                $row++;
+            }
         }
 
-        $this->totalRow($sheet, $row, $slips->isEmpty() ? null : $row - 1);
+        $lastRow = $row > self::FIRST_ROW ? $row - 1 : null;
+        $this->totalRow($sheet, $row, $lastRow);
+        $this->footer($sheet, $row + 2, $lastRow, $halves);
 
         $sheet->freezePane('F'.self::FIRST_ROW);
         $sheet->getPageSetup()->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)->setPaperSize(PageSetup::PAPERSIZE_LEGAL)->setFitToWidth(1)->setFitToHeight(0);
@@ -90,14 +136,80 @@ class PayrollWorkbook
     }
 
     /**
+     * The signatories under the total, then for each half the gross after deduction of late by official
+     * station, as live SUMIFS formulas over the rows above.
+     *
+     * @param  array<int, Collection<int, Payslip>>  $halves
+     */
+    private function footer(Worksheet $sheet, int $row, ?int $lastRow, array $halves): void
+    {
+        $signatories = PayrollRegister::signatories();
+        $columns = ['E', 'I', 'M', 'V'];
+
+        foreach (array_slice($signatories, 0, 4) as $index => [$label, $name, $title]) {
+            $column = $columns[$index];
+            $sheet->getCell("{$column}{$row}")->setValueExplicit($label, DataType::TYPE_STRING);
+            $sheet->getCell($column.($row + 2))->setValueExplicit(mb_strtoupper($name), DataType::TYPE_STRING);
+            $sheet->getCell($column.($row + 3))->setValueExplicit($title, DataType::TYPE_STRING);
+            $sheet->getStyle($column.($row + 2))->getFont()->setBold(true);
+        }
+
+        $row += $signatories === [] ? 0 : 5;
+
+        if ($lastRow === null) {
+            return;
+        }
+
+        $first = self::FIRST_ROW;
+
+        foreach ($halves as $half => $slips) {
+            $stations = $slips->map(fn (Payslip $slip): string => (string) $slip->station)->unique()->sort()->values();
+
+            if ($stations->isEmpty()) {
+                continue;
+            }
+
+            $sheet->getCell("E{$row}")->setValueExplicit('Period', DataType::TYPE_STRING);
+            $sheet->getCell("F{$row}")->setValueExplicit($half, DataType::TYPE_NUMERIC);
+            $row++;
+            $sheet->getCell("E{$row}")->setValueExplicit('Official Station', DataType::TYPE_STRING);
+            $sheet->getCell("F{$row}")->setValueExplicit('Gross after Deduction(Late)', DataType::TYPE_STRING);
+            $sheet->getStyle("E{$row}:F{$row}")->getFont()->setBold(true);
+            $sheet->getStyle("E{$row}:F{$row}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFE8EEF8');
+            $top = ++$row;
+
+            foreach ($stations as $station) {
+                $sheet->getCell("E{$row}")->setValueExplicit($station, DataType::TYPE_STRING);
+                $sheet->getCell("F{$row}")->setValueExplicit("=SUMIFS(U{$first}:U{$lastRow},F{$first}:F{$lastRow},E{$row},B{$first}:B{$lastRow},{$half})", DataType::TYPE_FORMULA);
+                $sheet->getStyle("F{$row}")->getNumberFormat()->setFormatCode(self::MONEY_FORMAT);
+                $row++;
+            }
+
+            $sheet->getCell("E{$row}")->setValueExplicit('Grand Total', DataType::TYPE_STRING);
+            $sheet->getCell("F{$row}")->setValueExplicit('=SUM(F'.$top.':F'.($row - 1).')', DataType::TYPE_FORMULA);
+            $sheet->getStyle("F{$row}")->getNumberFormat()->setFormatCode(self::MONEY_FORMAT);
+            $sheet->getStyle("E{$row}:F{$row}")->getFont()->setBold(true);
+            $sheet->getStyle('E'.($top - 1).":F{$row}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+            $row += 2;
+        }
+    }
+
+    private function half(PayrollPeriod $period): int
+    {
+        return $period->half ?? ($period->period_start->day <= 15 ? 1 : 2);
+    }
+
+    /**
      * The month's consolidated COS payroll: each worker's 1-15 and 16-end amounts side by side.
+     *
+     * Added as a further sheet when a workbook is given.
      *
      * @param  array<string, mixed>  $summary  from {@see PayrollMonthly::build()}
      */
-    public function monthly(array $summary): Spreadsheet
+    public function monthly(array $summary, ?Spreadsheet $into = null): Spreadsheet
     {
-        $spreadsheet = new Spreadsheet;
-        $sheet = $spreadsheet->getActiveSheet()->setTitle(mb_substr('SUMMARY '.$summary['title'], 0, 31));
+        $spreadsheet = $into ?? new Spreadsheet;
+        $sheet = ($into ? $spreadsheet->createSheet() : $spreadsheet->getActiveSheet())->setTitle(mb_substr('SUMMARY '.$summary['title'], 0, 31));
         $parts = ['days' => 'Days', 'gross' => 'Gross', 'late' => 'Late', 'overtime' => 'Overtime', 'deductions' => 'Deductions', 'net' => 'Net Pay'];
         $groups = [1 => '1st half (1-15)', 2 => '2nd half (16-end)', 'total' => 'Month total'];
 
@@ -180,17 +292,21 @@ class PayrollWorkbook
         }
     }
 
-    public function filename(PayrollPeriod $period): string
+    public function filename(PayrollPeriod $period, ?string $batch = null): string
     {
-        return preg_replace('/[^\w.-]/', '_', "payroll-{$period->code}.xlsx");
+        $suffix = $batch === null ? '' : '-batch-'.($batch === PayrollBatch::NONE ? 'none' : $batch);
+
+        return preg_replace('/[^\w.-]/', '_', "payroll-{$period->code}{$suffix}.xlsx");
     }
 
     /**
      * Rows 1-3: the payroll title, the period and the batch, centred across E:Y.
+     *
+     * @param  array{0: string, 1: string}  $titles
      */
-    private function titles(Worksheet $sheet, PayrollPeriod $period): void
+    private function titles(Worksheet $sheet, array $titles): void
     {
-        $lines = [1 => 'PAYROLL OF CONTRACT OF SERVICE (COS)', 2 => $period->titleRange(), 3 => $period->batch ? 'BATCH '.$period->batch : ''];
+        $lines = [1 => 'PAYROLL OF CONTRACT OF SERVICE (COS)', 2 => $titles[0], 3 => $titles[1]];
 
         foreach ($lines as $row => $text) {
             $sheet->mergeCells("E{$row}:Y{$row}");
@@ -227,7 +343,7 @@ class PayrollWorkbook
      * One worker, with the workbook's own formulas for every computed column. Text is written as text,
      * so a name starting with "=" can never become a formula.
      */
-    private function workerRow(Worksheet $sheet, int $row, int $number, Payslip $slip, PayrollPeriod $period): void
+    private function workerRow(Worksheet $sheet, int $row, int $number, Payslip $slip, int $half): void
     {
         $premium = rtrim(rtrim(number_format((float) $slip->premium_percent / 100, 4, '.', ''), '0'), '.');
 
@@ -239,7 +355,7 @@ class PayrollWorkbook
             'J' => (string) $slip->period_covered,
         ];
         $numbers = [
-            'B' => (int) $period->period_start->format('j') <= 15 ? 1 : 2,
+            'B' => $half,
             'D' => $number,
             'G' => $slip->daily_rate_centavos / 100,
             'K' => (float) $slip->days_worked,
@@ -292,7 +408,7 @@ class PayrollWorkbook
      */
     private function totalRow(Worksheet $sheet, int $row, ?int $lastRow): void
     {
-        $sheet->getCell("E{$row}")->setValueExplicit('TOTAL', DataType::TYPE_STRING);
+        $sheet->getCell("E{$row}")->setValueExplicit('GRAND TOTAL', DataType::TYPE_STRING);
 
         foreach (self::TOTALS as $letter) {
             $formula = $lastRow === null ? '=0' : "=SUM({$letter}".self::FIRST_ROW.":{$letter}{$lastRow})";

@@ -18,11 +18,14 @@ use App\Models\SiteSetting;
 class PayrollRegister
 {
     /**
-     * @return array{groups: list<array{station: string, rows: list<Row>, totals: Totals}>, totals: Totals, count: int, signatories: list<array{0: string, 1: string, 2: string}>}
+     * One batch only when $batch is given (see {@see PayrollBatch::filter()}).
+     *
+     * @return array{groups: list<array{station: string, rows: list<Row>, totals: Totals}>, totals: Totals, count: int, signatories: list<array{0: string, 1: string, 2: string}>, batch: string|null, batch_title: string, batches: array<string, array{label: string, count: int}>}
      */
-    public static function build(PayrollPeriod $period): array
+    public static function build(PayrollPeriod $period, ?string $batch = null): array
     {
-        $slips = $period->payslips()->orderBy('station')->orderBy('full_name')->get();
+        $all = $period->payslips()->orderBy('station')->orderBy('full_name')->get();
+        $slips = PayrollBatch::apply($all, $batch);
         $groups = [];
         $number = 0;
 
@@ -41,6 +44,9 @@ class PayrollRegister
             'totals' => self::totals(array_merge(...array_column($groups, 'rows') ?: [[]])),
             'count' => $slips->count(),
             'signatories' => self::signatories(),
+            'batch' => $batch,
+            'batch_title' => PayrollBatch::title($batch),
+            'batches' => PayrollBatch::options($all),
         ];
     }
 
@@ -84,16 +90,27 @@ class PayrollRegister
     }
 
     /**
-     * Prepared by and certified correct from the payslip settings; the HRM Chief from Officials and
-     * wages certifies when the payslip settings name no one.
+     * The payroll sheet's own signatories (prepared, checked, reviewed, approved) when any is set; otherwise
+     * prepared by and certified correct from the payslip settings, the HRM Chief from Officials and wages
+     * certifying when the payslip settings name no one.
      *
      * @return list<array{0: string, 1: string, 2: string}>
      */
-    private static function signatories(): array
+    public static function signatories(): array
     {
         $settings = PayslipSetting::current();
         $officials = ContractSetting::current();
         $signatories = [];
+
+        foreach (PayslipSetting::SHEET_SIGNATORIES as $role => $label) {
+            if ($settings->{"sheet_{$role}_by_name"}) {
+                $signatories[] = [$label, (string) $settings->{"sheet_{$role}_by_name"}, (string) $settings->{"sheet_{$role}_by_title"}];
+            }
+        }
+
+        if ($signatories !== []) {
+            return $signatories;
+        }
 
         if ($settings->prepared_by_name) {
             $signatories[] = ['Prepared by:', $settings->prepared_by_name, (string) $settings->prepared_by_title];
