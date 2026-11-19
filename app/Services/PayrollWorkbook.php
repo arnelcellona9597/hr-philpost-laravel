@@ -382,6 +382,16 @@ class PayrollWorkbook
             'AB' => "=Z{$row}*I{$row}",
         ];
 
+        // Amounts kept from a payroll workbook that computed them differently go in as values.
+        if ($slip->hasRecordedPay()) {
+            $pay = $slip->cosPay();
+
+            foreach (['L' => 'gross', 'O' => 'late', 'T' => 'overtime', 'U' => 'gross_after_late', 'Y' => 'net'] as $letter => $key) {
+                unset($formulas[$letter]);
+                $numbers[$letter] = $pay[$key] / 100;
+            }
+        }
+
         foreach ($text as $letter => $value) {
             $sheet->getCell("{$letter}{$row}")->setValueExplicit($value, DataType::TYPE_STRING);
         }

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\UserFacingException;
 use App\Models\PayrollPeriod;
 use App\Models\Payslip;
+use App\Support\NameMatcher;
 use App\Support\PayrollMonthly;
 use Illuminate\Support\Collection;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -47,8 +48,6 @@ class PayrollImport
 
     /** Keys written to the payslip, as named in {@see PayrollService::INPUTS}. */
     private const INPUTS = ['batch', 'specific', 'days', 'late', 'ot', 'ot_rest', 'sss', 'hdmf', 'cmpeai', 'absences', 'tardiness'];
-
-    private const SUFFIXES = ['JR', 'SR', 'II', 'III', 'IV'];
 
     public function __construct(private PayrollService $payroll) {}
 
@@ -151,18 +150,6 @@ class PayrollImport
     }
 
     /**
-     * Normalised name: capitals, letters only, without Jr./Sr./II-IV.
-     *
-     * @return list<string>
-     */
-    public static function nameTokens(string $name): array
-    {
-        $tokens = preg_split('/\s+/', trim(preg_replace('/[^A-Z]+/', ' ', mb_strtoupper($name))), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-
-        return array_values(array_filter($tokens, fn (string $token): bool => ! in_array($token, self::SUFFIXES, true)));
-    }
-
-    /**
      * Find the header row (the one with "Name") in the first rows and map each known column.
      *
      * @return array{0: int, 1: array<string, string>}
@@ -256,44 +243,16 @@ class PayrollImport
      */
     private function match(string $name, Collection $slips, array $taken): array
     {
-        $tokens = self::nameTokens($name);
-        $sorted = $tokens;
+        [$slip, $quality] = NameMatcher::match($name, $slips->reject(fn (Payslip $slip): bool => isset($taken[$slip->id])), fn (Payslip $slip): string => $slip->full_name);
+
+        if ($slip !== null) {
+            return [$slip, $quality];
+        }
+
+        $sorted = NameMatcher::tokens($name);
         sort($sorted);
-        $surname = self::nameTokens(explode(',', $name)[0]);
-        $free = $slips->reject(fn (Payslip $slip): bool => isset($taken[$slip->id]));
-
-        $exact = $free->filter(function (Payslip $slip) use ($sorted): bool {
-            $other = self::nameTokens($slip->full_name);
-            sort($other);
-
-            return $other === $sorted;
-        });
-
-        if ($exact->count() === 1) {
-            return [$exact->first(), 'exact'];
-        }
-
-        $sameSurname = $free->filter(fn (Payslip $slip): bool => self::nameTokens(explode(',', $slip->full_name)[0]) === $surname);
-        $key = implode(' ', $tokens);
-        $score = function (Payslip $slip) use ($key): float {
-            similar_text($key, implode(' ', self::nameTokens($slip->full_name)), $percent);
-
-            return $percent;
-        };
-
-        if ($sameSurname->count() === 1 && $score($sameSurname->first()) >= 70) {
-            return [$sameSurname->first(), 'close'];
-        }
-
-        $pool = $sameSurname->count() > 1 ? $sameSurname : $free;
-        $best = $pool->sortByDesc($score)->first();
-
-        if ($best !== null && $score($best) >= ($sameSurname->count() > 1 ? 80 : 88)) {
-            return [$best, 'close'];
-        }
-
         $alreadyMatched = $slips->contains(function (Payslip $slip) use ($taken, $sorted): bool {
-            $other = self::nameTokens($slip->full_name);
+            $other = NameMatcher::tokens($slip->full_name);
             sort($other);
 
             return isset($taken[$slip->id]) && $other === $sorted;

@@ -256,12 +256,15 @@
                         <tbody>
                             @foreach ($slips as $slip)
                                 @php($pay = $slip->cosPay())
-                                <tr data-row="{{ $slip->id }}" data-rate="{{ (int) $slip->daily_rate_centavos }}" data-premium="{{ (string) $slip->premium_percent }}">
+                                <tr data-row="{{ $slip->id }}" data-rate="{{ (int) $slip->daily_rate_centavos }}" data-premium="{{ (string) $slip->premium_percent }}" @if ($slip->hasRecordedPay()) data-recorded="{{ json_encode(['gross' => $pay['gross'], 'late_amount' => $pay['late'], 'overtime' => $pay['overtime'], 'after' => $pay['gross_after_late'], 'net' => $pay['net']]) }}" @endif>
                                     <td class="sticky left-0 z-[1] bg-surface">
                                         <a class="font-medium hover:text-primary-ink" href="{{ route('payroll.payslips.show', $slip) }}">{{ $slip->full_name }}</a>
                                         <span class="block font-mono text-[11px] text-muted">{{ $slip->employee_code }}</span>
                                         @if ($slip->corrected_after_release)
                                             <span class="badge-danger">corrected</span>
+                                        @endif
+                                        @if ($slip->hasRecordedPay())
+                                            <span class="badge-neutral" title="Amounts as recorded in the payroll workbook, which computed them differently (e.g. overtime without the 25% premium, or March's 30–31 period added in). Changing a figure recomputes them.">workbook amounts</span>
                                         @endif
                                     </td>
                                     <td>{{ $slip->station }}</td>
