@@ -41,7 +41,13 @@ class PayrollHistoryImport
         'netpay' => 'net', 'netamount' => 'net', 'absences' => 'absences', 'tardiness' => 'tardiness',
     ];
 
-    public function __construct(private PayrollService $payroll, private PayHistoryService $payHistory) {}
+    /** @var Collection<int, Employee> employees who are no longer COS, matched by exact name only */
+    private Collection $others;
+
+    public function __construct(private PayrollService $payroll, private PayHistoryService $payHistory)
+    {
+        $this->others = new Collection;
+    }
 
     /**
      * What loading would do, changing nothing.
@@ -50,7 +56,10 @@ class PayrollHistoryImport
      */
     public function plan(PayrollArchive $archive): array
     {
-        $employees = Employee::query()->with(['station', 'unit'])->where('classification', Classification::Cos)->get();
+        $everyone = Employee::query()->with(['station', 'unit'])->get();
+        // COS workers first; someone who has since become Regular or Contractual is found by exact name.
+        $employees = $everyone->where('classification', Classification::Cos)->values();
+        $this->others = $everyone->where('classification', '!=', Classification::Cos)->values();
         $months = [];
 
         foreach ($archive->sheets()->where('kind', 'monthly')->orderBy('year')->orderBy('month')->get() as $sheet) {
@@ -189,6 +198,11 @@ class PayrollHistoryImport
             $half = min($period, 2);
             $entry = $this->entry((int) $line, $name, $value, $premium);
             [$employee, $quality] = NameMatcher::match($name, $employees, fn (Employee $employee): string => $employee->full_name);
+
+            if ($employee === null) {
+                [$employee, $quality] = NameMatcher::match($name, $this->others, fn (Employee $employee): string => $employee->full_name);
+                $employee = $quality === 'exact' ? $employee : null;
+            }
 
             if ($employee === null) {
                 $halves[$half]['unmatched'][] = ['line' => (int) $line, 'name' => $name, 'reason' => 'Not in the employee list'];

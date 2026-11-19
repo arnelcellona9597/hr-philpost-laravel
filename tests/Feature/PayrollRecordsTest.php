@@ -130,6 +130,16 @@ it('loads each month into the payroll, keeping the amounts the workbook recorded
     expect(app(PayrollHistoryImport::class)->commit(app(PayrollHistoryImport::class)->plan($archive)))->toMatchArray(['periods' => 0, 'payslips' => 0]);
 });
 
+it('finds a worker who has since become Regular, by exact name only', function () {
+    $this->romero->update(['classification' => Classification::Regular]);
+    Employee::factory()->create(['classification' => Classification::Regular, 'last_name' => 'Stranger', 'first_name' => 'Not On', 'middle_name' => 'Filed', 'extension' => null]);
+
+    $plan = app(PayrollHistoryImport::class)->plan(app(PayrollArchiveService::class)->store(cosPayrollWorkbook(), 'COS PAYROLL.xlsx'));
+
+    expect(collect($plan[0]['halves'][1]['rows'])->pluck('employee_id')->all())->toContain($this->romero->id)
+        ->and($plan[0]['halves'][1]['unmatched'][0]['name'])->toBe('STRANGER, NOT ON FILE');
+});
+
 it('folds a third period into the 2nd half, as in March 2026', function () {
     $spreadsheet = new Spreadsheet;
     $sheet = $spreadsheet->getActiveSheet()->setTitle('MARCH 2026');
