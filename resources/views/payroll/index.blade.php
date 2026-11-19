@@ -10,6 +10,7 @@
 <x-layouts.app title="Payroll" heading="COS Payroll" description="Semi-monthly payroll for Contract of Service workers: the 1st half (1–15) and the 2nd half (16–end of month), each with its own review, approval and release, plus a monthly summary of both.">
     <x-slot:actions>
         <a class="btn-secondary" href="{{ route('payroll.settings') }}"><x-icon name="settings" /> Payslip template</a>
+        <a class="btn-secondary" href="{{ route('payroll.records.index') }}"><x-icon name="sheet" /> Payroll records</a>
         <a class="btn-secondary" href="{{ route('payroll.import', array_filter(['year' => $filters['year'], 'month' => $filters['month']])) }}"><x-icon name="upload" /> Import workbook</a>
         <a class="btn-primary" href="{{ route('payroll.create') }}"><x-icon name="plus" /> New payroll period</a>
     </x-slot:actions>
@@ -75,6 +76,9 @@
                             <a class="btn-ghost btn-sm" href="{{ route('payroll.create', ['year' => $year, 'month' => $month, 'half' => $half]) }}"><x-icon name="plus" class="size-3.5" /> {{ $half === 1 ? '1st half (1–15)' : '2nd half (16–end)' }}</a>
                         @endunless
                     @endforeach
+                    @if ($archived = \App\Services\PayrollArchiveService::monthlySheet($year, $month))
+                        <a class="btn-ghost btn-sm" href="{{ route('payroll.records.sheet', $archived) }}"><x-icon name="file" class="size-3.5" /> Workbook sheet</a>
+                    @endif
                     <a class="btn-ghost btn-sm" href="{{ route('payroll.import', ['year' => $year, 'month' => $month]) }}"><x-icon name="upload" class="size-3.5" /> Import workbook</a>
                     <a class="btn-secondary btn-sm" href="{{ route('payroll.monthly.export', [$year, $month]) }}"><x-icon name="download" class="size-3.5" /> Month Excel</a>
                     <a class="btn-secondary btn-sm" href="{{ route('payroll.monthly', [$year, $month]) }}"><x-icon name="sheet" class="size-3.5" /> Monthly summary</a>

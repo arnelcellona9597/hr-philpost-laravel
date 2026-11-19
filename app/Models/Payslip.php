@@ -13,9 +13,12 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['period_id', 'employee_id', 'full_name', 'employee_code', 'position', 'station', 'classification', 'tin', 'sss', 'philhealth', 'pagibig', 'earnings', 'deductions', 'remarks', 'batch_label', 'specific_station', 'period_covered', 'daily_rate_centavos', 'premium_percent', 'days_worked', 'late_minutes', 'ot_hours', 'ot_rest_hours', 'sss_centavos', 'hdmf_centavos', 'cmpeai_centavos', 'absences', 'tardiness', 'rate_source', 'wage_order_id', 'region', 'wage_area', 'regional_minimum_centavos'])]
+#[Fillable(['period_id', 'employee_id', 'full_name', 'employee_code', 'position', 'station', 'classification', 'tin', 'sss', 'philhealth', 'pagibig', 'earnings', 'deductions', 'remarks', 'batch_label', 'specific_station', 'period_covered', 'daily_rate_centavos', 'premium_percent', 'days_worked', 'late_minutes', 'ot_hours', 'ot_rest_hours', 'sss_centavos', 'hdmf_centavos', 'cmpeai_centavos', 'absences', 'tardiness', 'rate_source', 'wage_order_id', 'region', 'wage_area', 'regional_minimum_centavos', 'recorded_pay'])]
 class Payslip extends Model
 {
+    /** The amounts a payroll workbook can record in place of the computed ones (see {@see self::cosPay()}). */
+    public const RECORDED = ['gross', 'late', 'overtime', 'gross_after_late', 'net'];
+
     /** @use HasFactory<PayslipFactory> */
     use Audited, HasFactory;
 
@@ -54,6 +57,7 @@ class Payslip extends Model
         return [
             'earnings' => 'array',
             'deductions' => 'array',
+            'recorded_pay' => 'array',
             'gross_pay_centavos' => 'integer',
             'total_deductions_centavos' => 'integer',
             'net_pay_centavos' => 'integer',
@@ -90,6 +94,7 @@ class Payslip extends Model
         return match ($this->rate_source) {
             'regional' => 'Regional minimum',
             'contract' => 'Contract rate',
+            'workbook' => 'Payroll workbook',
             default => (int) $this->daily_rate_centavos > 0 ? 'Pay history' : 'No rate',
         };
     }
@@ -109,7 +114,7 @@ class Payslip extends Model
      */
     public function cosPay(): array
     {
-        return CosPay::compute([
+        $pay = CosPay::compute([
             'daily_rate_centavos' => (int) $this->daily_rate_centavos,
             'premium_percent' => (string) $this->premium_percent,
             'days_worked' => (string) $this->days_worked,
@@ -121,6 +126,17 @@ class Payslip extends Model
             'cmpeai_centavos' => (int) $this->cmpeai_centavos,
             'absences' => (string) $this->absences,
         ]);
+
+        return $this->hasRecordedPay() ? [...$pay, ...array_intersect_key($this->recorded_pay, array_flip(self::RECORDED))] : $pay;
+    }
+
+    /**
+     * True when this payslip came from a payroll workbook whose amounts differ from today's computation
+     * (such as overtime paid without the 25% premium), so the workbook's amounts are the ones shown.
+     */
+    public function hasRecordedPay(): bool
+    {
+        return is_array($this->recorded_pay) && $this->recorded_pay !== [];
     }
 
     /**
