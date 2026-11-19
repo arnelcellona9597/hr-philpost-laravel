@@ -22,6 +22,7 @@ use App\Models\ItrSubmission;
 use App\Models\LeaveSetting;
 use App\Models\NotificationSetting;
 use App\Models\PayChange;
+use App\Models\PayrollArchive;
 use App\Models\PayrollPeriod;
 use App\Models\Payslip;
 use App\Models\PayslipSetting;
@@ -77,6 +78,7 @@ class AuditTrail
         ContractScope::class => ['contract-scopes', 'name'],
         PayrollPeriod::class => ['payroll-periods', 'name'],
         Payslip::class => ['payslips', 'full_name'],
+        PayrollArchive::class => ['payroll-archives', 'name'],
         EmailTemplate::class => ['email-templates', 'name'],
         SiteSetting::class => ['site-settings', null],
         LeaveSetting::class => ['leave-settings', null],

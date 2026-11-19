@@ -68,8 +68,15 @@ function compute(row) {
   }
 }
 
-function paint(row) {
+// A payslip loaded from a payroll workbook keeps the workbook's amounts until one of its figures changes.
+function computeRow(row) {
   const pay = compute(row)
+  if (row.dataset.recorded && !row.dataset.edited) Object.assign(pay, JSON.parse(row.dataset.recorded))
+  return pay
+}
+
+function paint(row) {
+  const pay = computeRow(row)
   row.querySelectorAll('[data-out]').forEach((cell) => {
     cell.textContent = show(pay[cell.dataset.out])
   })
@@ -80,7 +87,7 @@ function paint(row) {
 function paintTotals() {
   const totals = {}
   form.querySelectorAll('tr[data-row]').forEach((row) => {
-    const pay = compute(row)
+    const pay = computeRow(row)
     Object.entries(pay).forEach(([key, value]) => {
       totals[key] = (totals[key] ?? 0) + value
     })
@@ -92,7 +99,8 @@ function paintTotals() {
 }
 
 form.querySelectorAll('tr[data-row]').forEach((row) => {
-  row.addEventListener('input', () => {
+  row.addEventListener('input', (event) => {
+    if (event.target.matches('input[data-in]:not([data-in="batch"]):not([data-in="specific"]):not([data-in="covered"]):not([data-in="absences"]):not([data-in="tardiness"])')) row.dataset.edited = '1'
     paint(row)
     paintTotals()
   })

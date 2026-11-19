@@ -145,6 +145,7 @@ class PayrollService
                 $slip->fill($this->rateAttributes($rate));
 
                 if ($slip->isDirty()) {
+                    $slip->recorded_pay = null;
                     $slip->fill($this->items($slip))->save();
                     $updated++;
                 }
@@ -201,6 +202,11 @@ class PayrollService
                 }
 
                 $slip->fill($attributes);
+
+                // A changed figure means the workbook's recorded amounts no longer apply.
+                if ($slip->hasRecordedPay() && $slip->isDirty(['days_worked', 'late_minutes', 'ot_hours', 'ot_rest_hours', 'sss_centavos', 'hdmf_centavos', 'cmpeai_centavos'])) {
+                    $slip->recorded_pay = null;
+                }
 
                 if ($slip->cosPay()['net'] < 0) {
                     $errors[] = ['row' => $index, 'message' => "{$slip->full_name}: deductions are higher than the pay, so net pay would be negative."];
@@ -267,14 +273,18 @@ class PayrollService
      *
      * @return array{earnings: list<Item>, deductions: list<Item>}
      */
-    private function items(Payslip $slip): array
+    public function items(Payslip $slip): array
     {
         $pay = $slip->cosPay();
+        // A workbook's recorded net is kept to the centavo, whatever that workbook's own formula did.
+        $overtime = $slip->hasRecordedPay()
+            ? $pay['net'] + $pay['deductions'] + $pay['late'] - $pay['gross']
+            : $pay['gross_after_late'] - $pay['gross'] + $pay['late'];
 
         return [
             'earnings' => [
                 ['label' => 'Gross', 'amount_centavos' => $pay['gross']],
-                ['label' => 'Overtime Pay', 'amount_centavos' => $pay['gross_after_late'] - $pay['gross'] + $pay['late']],
+                ['label' => 'Overtime Pay', 'amount_centavos' => $overtime],
             ],
             'deductions' => [
                 ['label' => 'Late', 'amount_centavos' => $pay['late']],
