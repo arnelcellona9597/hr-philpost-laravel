@@ -45,6 +45,9 @@
         <span class="{{ $period->status->badge() }}">{{ $period->status->value }}</span>
         <a class="btn-secondary" href="{{ route('payroll.monthly', [$period->period_start->year, $period->period_start->month]) }}"><x-icon name="sheet" /> Monthly summary</a>
         <a class="btn-secondary" href="{{ route('payroll.edit', $period) }}"><x-icon name="edit" /> Edit period</a>
+        @if ($period->isDraft())
+            <a class="btn-secondary" href="{{ route('payroll.import', ['year' => $period->period_start->year, 'month' => $period->period_start->month]) }}"><x-icon name="upload" /> Import workbook</a>
+        @endif
         @if ($slips->isNotEmpty())
             <a class="btn-secondary" href="{{ route('payroll.register', $period) }}"><x-icon name="printer" /> Payroll sheet</a>
             <a class="btn-secondary" href="{{ route('payroll.register.pdf', $period) }}"><x-icon name="download" /> Sheet PDF</a>

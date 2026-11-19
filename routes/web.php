@@ -28,6 +28,7 @@ use App\Http\Controllers\MessageController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PayChangeController;
 use App\Http\Controllers\PayrollController;
+use App\Http\Controllers\PayrollImportController;
 use App\Http\Controllers\PayslipController;
 use App\Http\Controllers\PayslipSettingsController;
 use App\Http\Controllers\PositionChangeController;
@@ -230,6 +231,12 @@ Route::middleware(RequireActiveSession::class)->group(function () {
             Route::post('/resend', 'resend')->name('resend');
             Route::get('/print', 'print')->name('print');
             Route::get('/pdf', 'pdf')->name('pdf');
+        });
+
+        Route::prefix('import')->name('import')->controller(PayrollImportController::class)->group(function () {
+            Route::get('/', 'create');
+            Route::post('/', 'check')->name('.check');
+            Route::post('/commit', 'commit')->name('.commit');
         });
 
         Route::controller(PayrollController::class)->group(function () {

@@ -54,7 +54,7 @@ it('exports the payroll in the office workbook layout with its live formulas', f
         ->and($sheet->getCell('Y6')->getValue())->toBe('=IF(E6="","",ROUND(U6-V6-W6-X6,2))')
         ->and(round((float) $sheet->getCell('Y6')->getCalculatedValue() * 100))->toEqual($slip->fresh()->net_pay_centavos)
         ->and(round((float) $sheet->getCell('T6')->getCalculatedValue() * 100))->toEqual($slip->fresh()->cosPay()['overtime'])
-        ->and($sheet->getCell('E7')->getValue())->toBe('TOTAL')
+        ->and($sheet->getCell('E7')->getValue())->toBe('GRAND TOTAL')
         ->and($sheet->getCell('Y7')->getValue())->toBe('=SUM(Y6:Y6)');
 });
 
@@ -69,7 +69,7 @@ it('writes names as text, so a name can never become a formula', function () {
 it('exports an empty period with a zero total', function () {
     [$sheet] = payrollExportSheet($this->period);
 
-    expect($sheet->getCell('E6')->getValue())->toBe('TOTAL')
+    expect($sheet->getCell('E6')->getValue())->toBe('GRAND TOTAL')
         ->and($sheet->getCell('Y6')->getValue())->toBe('=0');
 });
 
