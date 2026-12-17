@@ -13,6 +13,7 @@ use App\Models\Employee;
 use App\Models\User;
 use App\Services\ContractService;
 use App\Services\ContractWordExporter;
+use App\Services\PdfRenderer;
 use App\Support\CertificateBlocks;
 use App\Support\CertificateRenderer;
 use App\Support\ContractBlocks;
@@ -242,7 +243,8 @@ it('serves the page, the print view and the PDF', function () {
     $contract = app(ContractService::class)->issue($this->hr, $this->template->id, $employee->id, contractRow($employee), '2026-06-20');
 
     $this->get("/contracts/{$contract->id}")->assertOk()->assertSee('COS-2026-0001')->assertSee('CONTRACT OF SERVICE');
-    $this->get("/contracts/{$contract->id}/print")->assertOk()->assertSee('cert-sidenames', false);
+    $print = $this->get("/contracts/{$contract->id}/print")->assertOk();
+    expect($print->headers->get('Content-Type'))->toBe('application/pdf')->and($print->headers->get('Content-Disposition'))->toStartWith('inline');
     $pdf = $this->get("/contracts/{$contract->id}/pdf")->assertOk();
     expect($pdf->headers->get('Content-Type'))->toBe('application/pdf')->and(substr($pdf->getContent(), 0, 4))->toBe('%PDF');
     expect($pdf->getContent())->toContain('Carlito-Regular');
@@ -432,11 +434,15 @@ it('prints on 8.5 by 13 paper with the office margins and the names up the left 
     $contract = app(ContractService::class)->issue($this->hr, $this->template->id, $employee->id, contractRow($employee), '2026-06-20');
 
     expect($contract->content['paperSize'])->toBe('Folio')->and($contract->content['margin'])->toBe('office');
-    $this->get("/contracts/{$contract->id}/print")->assertOk()->assertSee('8.5in 13in', false)->assertSee('36pt 36pt 36pt 108pt', false)->assertSee('cert-sidenames', false);
+    $this->get("/contracts/{$contract->id}")->assertOk()->assertSee('cert-sidenames', false);
 
     $pdf = CertificateRenderer::html($contract->content['blocks'], ['companyName' => 'x', 'font' => 'calibri', 'pdf' => true]);
 
-    expect(substr_count($pdf, 'cert-side-pdf'))->toBe(4)->and($pdf)->not->toContain('cert-sidenames');
+    expect(substr_count($pdf, 'cert-side-pdf'))->toBe(4)->and($pdf)->not->toContain('cert-sidenames')
+        ->and(CertificateRenderer::html($contract->content['blocks'], ['companyName' => 'x', 'font' => 'calibri', 'pdf' => true, 'sideNamesOnCanvas' => true]))->not->toContain('cert-side-pdf');
+
+    $document = app(PdfRenderer::class)->contract($contract);
+    expect(substr($document, 0, 4))->toBe('%PDF')->and(preg_match_all('/\/Type\s*\/Page[^s]/', $document))->toBe(3);
 });
 
 it('hangs clause numbers and underlines text like the office contract', function () {
