@@ -107,7 +107,8 @@
                                 <th class="min-w-44">Office</th>
                                 <th class="min-w-44">Supervisor (place of service)</th>
                                 <th class="min-w-56">Address</th>
-                                <th class="w-28 text-right">Daily wage</th>
+                                <th class="min-w-52">Wage region <a class="ml-1 font-normal normal-case text-primary-ink hover:underline" href="{{ route('wage-orders.index') }}" target="_blank" rel="noopener">rates</a></th>
+                                <th class="min-w-32 text-right">Daily wage</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -126,7 +127,19 @@
                                     @foreach (['position' => 'Position', 'office' => 'Office', 'place_of_service' => 'Supervisor', 'address' => 'Address'] as $field => $label)
                                         <td class="!px-1"><input class="input py-1" data-field="{{ $field }}" value="{{ $row[$field] }}" aria-label="{{ $label }} for {{ $row['employee']->full_name }}" /></td>
                                     @endforeach
-                                    <td class="!px-1"><input class="input py-1 text-right tabular" data-field="daily_wage" inputmode="decimal" value="{{ $row['daily_wage'] }}" aria-label="Daily wage for {{ $row['employee']->full_name }}" /></td>
+                                    <td class="!px-1">
+                                        <select class="input py-1" data-wage-region aria-label="Wage region for {{ $row['employee']->full_name }}">
+                                            <option value="">Own rate (type it)</option>
+                                            @foreach ($wageRates as $key => $rate)
+                                                <option value="{{ $key }}" data-rate="{{ number_format($rate['centavos'] / 100, 2, '.', '') }}" data-order="{{ $rate['order'] }}" @selected($key === $row['wage_key'])>{{ $rate['label'] }} — ₱{{ number_format($rate['centavos'] / 100, 2) }}</option>
+                                            @endforeach
+                                        </select>
+                                    </td>
+                                    <td class="!px-1">
+                                        <input class="input py-1 text-right tabular" data-field="daily_wage" inputmode="decimal" value="{{ $row['daily_wage'] }}" aria-label="Daily wage for {{ $row['employee']->full_name }}" />
+                                        <input type="hidden" data-field="wage_order" value="{{ $row['wage_order'] }}" />
+                                        <span @class(['mt-0.5 block whitespace-nowrap text-right text-[10px]', 'text-danger' => $row['daily_wage'] === '', 'text-muted' => $row['daily_wage'] !== '']) data-wage-source>{{ $row['wage_source'] }}</span>
+                                    </td>
                                 </tr>
                             @endforeach
                         </tbody>

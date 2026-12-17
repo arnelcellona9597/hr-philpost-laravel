@@ -16,6 +16,7 @@ use App\Models\DocumentSequence;
 use App\Models\Employee;
 use App\Models\SiteSetting;
 use App\Models\User;
+use App\Models\WageOrder;
 use App\Support\CertificateBlocks;
 use App\Support\ContractBlocks;
 use App\Support\HrDate;
@@ -40,7 +41,7 @@ class ContractService
      */
     public function defaults(Employee $employee, ContractSetting $settings, ?string $termStart = null, ?string $termEnd = null): array
     {
-        $employee->loadMissing('station');
+        $employee->loadMissing(['station', 'unit']);
         $last = Contract::query()->where('employee_id', $employee->id)->where('status', ContractStatus::Valid->value)->orderByDesc('term_end')->first();
 
         $scope = $last?->scope ?? ContractScope::query()->where('active', true)->where('position', $employee->position)->orderBy('name')->first();
@@ -53,19 +54,68 @@ class ContractService
             'address' => (string) $employee->address,
             'term_start' => $termStart ?? '',
             'term_end' => $termEnd ?? '',
-            'daily_wage' => $this->dailyWage($employee, $last),
+            ...$this->wage($employee, $last, $termStart ?: HrDate::today()),
         ];
     }
 
     /**
-     * The worker's daily rate from their pay history, or else the wage on their last contract.
+     * The daily wage a contract starting on $date offers: the minimum wage of the worker's region (or wage
+     * area, such as Cotabato City) in force on that date, unless their pay history or last contract pays
+     * more. Also says where it came from and which wage order applies.
+     *
+     * @return array{daily_wage: string, wage_key: string, wage_order: string, wage_source: string}
      */
-    private function dailyWage(Employee $employee, ?Contract $last): string
+    public function wage(Employee $employee, ?Contract $last, string $date): array
     {
-        $rate = app(PayHistoryService::class)->rateOn($employee);
-        $centavos = $rate?->rate_type === RateType::Daily ? $rate->amount_centavos : $last?->daily_wage_centavos;
+        $pay = app(PayHistoryService::class);
+        $region = $pay->regionOf($employee);
+        $minimum = $pay->minimumFor($region, $date, $pay->wageAreaOf($employee));
+        $rate = $pay->rateOn($employee, $date);
+        $own = $rate?->rate_type === RateType::Daily ? (int) $rate->amount_centavos : $last?->daily_wage_centavos;
+        $regional = $minimum !== null && ($own === null || $minimum->daily_rate_centavos >= $own);
+        $centavos = $regional ? $minimum->daily_rate_centavos : $own;
 
-        return $centavos === null ? '' : number_format($centavos / 100, 2, '.', '');
+        return [
+            'daily_wage' => $centavos === null ? '' : number_format($centavos / 100, 2, '.', ''),
+            'wage_key' => $minimum ? self::wageKey($minimum) : ($region ? $region->value.'|' : ''),
+            'wage_order' => $regional ? (string) $minimum->order_number : '',
+            'wage_source' => match (true) {
+                $regional => 'Regional minimum'.($minimum->order_number ? ' · '.$minimum->order_number : ''),
+                $own !== null => $rate ? 'Pay history (above the minimum)' : 'Last contract',
+                default => $region ? "No wage order for {$region->value} yet" : 'No region on file',
+            },
+        ];
+    }
+
+    /**
+     * The minimum daily wage of every region and wage area in force on a date, for choosing a worker's
+     * wage on the issue screen. Keyed "Region|Area" (blank area for the whole region).
+     *
+     * @return array<string, array{label: string, centavos: int, order: string, effective: string}>
+     */
+    public function wageRates(string $date): array
+    {
+        $rates = [];
+
+        foreach (WageOrder::query()->where('effective_on', '<=', $date)->orderByDesc('effective_on')->orderByDesc('daily_rate_centavos')->get() as $order) {
+            $key = self::wageKey($order);
+
+            $rates[$key] ??= [
+                'label' => $order->coverage,
+                'centavos' => (int) $order->daily_rate_centavos,
+                'order' => (string) $order->order_number,
+                'effective' => $order->effective_on->toDateString(),
+            ];
+        }
+
+        uksort($rates, fn (string $a, string $b): int => strcasecmp(str_replace('|', ' ', $a), str_replace('|', ' ', $b)));
+
+        return $rates;
+    }
+
+    private static function wageKey(WageOrder $order): string
+    {
+        return $order->region->value.'|'.$order->area;
     }
 
     /**
