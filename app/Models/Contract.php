@@ -75,6 +75,14 @@ class Contract extends Model
     }
 
     /**
+     * @return BelongsTo<ContractSemester, $this>
+     */
+    public function semester(): BelongsTo
+    {
+        return $this->belongsTo(ContractSemester::class, 'semester_id');
+    }
+
+    /**
      * @return BelongsTo<ContractTemplate, $this>
      */
     public function template(): BelongsTo

@@ -9,6 +9,7 @@ use App\Http\Controllers\CertificateController;
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\ContractController;
 use App\Http\Controllers\ContractScopeController;
+use App\Http\Controllers\ContractSemesterController;
 use App\Http\Controllers\ContractSettingsController;
 use App\Http\Controllers\ContractTemplateController;
 use App\Http\Controllers\DashboardController;
@@ -338,6 +339,17 @@ Route::middleware(RequireActiveSession::class)->group(function () {
         Route::controller(ContractSettingsController::class)->group(function () {
             Route::get('/settings', 'edit')->name('settings');
             Route::put('/settings', 'update');
+        });
+
+        Route::prefix('semesters')->name('semesters.')->whereNumber('semester')->controller(ContractSemesterController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('/', 'store')->name('store');
+            Route::get('/{semester}', 'show')->name('show');
+            Route::put('/{semester}', 'update')->name('update');
+            Route::delete('/{semester}', 'destroy')->name('destroy');
+            Route::post('/{semester}/close', 'close')->name('close');
+            Route::post('/{semester}/reopen', 'reopen')->name('reopen');
+            Route::get('/{semester}/print', 'print')->name('print');
         });
 
         Route::prefix('scopes')->name('scopes.')->whereNumber('scope')->controller(ContractScopeController::class)->group(function () {
