@@ -29,7 +29,7 @@ class ContractBlocks
         'pronounCap' => ['label' => 'He / She', 'sample' => 'He'],
         'possessive' => ['label' => 'his / her', 'sample' => 'his'],
         'areaDirectorPossessive' => ['label' => 'his / her (the Area Director)', 'sample' => 'his'],
-        'areaDirectorUpper' => ['label' => 'Area Director (name in capitals)', 'sample' => 'ANA R. REYES'],
+        'areaDirectorUpper' => ['label' => 'Area Director (name in capitals, without credentials such as CSE)', 'sample' => 'ANA R. REYES'],
         'address' => ['label' => 'Home address', 'sample' => '123 Rizal St., Sample City'],
         'employeeId' => ['label' => 'Employee ID', 'sample' => 'EMP-0001'],
     ];
@@ -113,7 +113,7 @@ class ContractBlocks
             'pronounCap' => $female ? 'She' : 'He',
             'possessive' => $female ? 'her' : 'his',
             'areaDirectorPossessive' => 'his',
-            'areaDirectorUpper' => mb_strtoupper((string) $settings->area_director_name),
+            'areaDirectorUpper' => mb_strtoupper(self::withoutCredentials((string) $settings->area_director_name)),
             'address' => $terms['address'],
             'employeeId' => (string) $employee->employee_id,
             'position' => $terms['position'],
@@ -152,6 +152,24 @@ class ContractBlocks
     /**
      * The duties as a numbered list under clause 6 of the contract.
      */
+    /**
+     * A name without the credentials after it: "Bruce S. Concepcion, CSE, CSP" becomes "Bruce S. Concepcion".
+     * A Jr./Sr./II-IV after a comma stays, as it is part of the name.
+     */
+    public static function withoutCredentials(string $name): string
+    {
+        $parts = array_map('trim', explode(',', $name));
+        $kept = [array_shift($parts)];
+
+        foreach ($parts as $part) {
+            if (preg_match('/^(jr\.?|sr\.?|i{2,3}|iv)$/i', $part)) {
+                $kept[] = $part;
+            }
+        }
+
+        return implode(', ', array_filter($kept, fn (string $part): bool => $part !== ''));
+    }
+
     private static function scopeList(?ContractScope $scope): string
     {
         $number = 1;
