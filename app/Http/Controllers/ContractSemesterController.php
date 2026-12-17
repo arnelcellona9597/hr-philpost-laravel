@@ -10,12 +10,13 @@ use App\Models\ContractSemester;
 use App\Models\ContractSetting;
 use App\Models\ContractTemplate;
 use App\Services\ContractService;
-use App\Support\CertificateRenderer;
+use App\Services\PdfRenderer;
 use App\Support\HrDate;
 use App\Support\PageSize;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
@@ -30,8 +31,8 @@ class ContractSemesterController extends Controller
 
     private const PER_PAGE = 50;
 
-    /** The most contracts one print page holds, so the browser stays responsive. */
-    private const MAX_PRINT = 300;
+    /** The most contracts in one printable PDF; more come in parts. */
+    private const PER_PDF = 100;
 
     public function __construct(private readonly ContractService $contracts) {}
 
@@ -115,7 +116,7 @@ class ContractSemesterController extends Controller
             'missingTotal' => count($missing),
             'branches' => Branch::query()->orderBy('name')->get(['id', 'name']),
             'templates' => ContractTemplate::query()->orderBy('sort_order')->orderBy('name')->get(['id', 'name', 'active']),
-            'maxPrint' => self::MAX_PRINT,
+            'maxPrint' => self::PER_PDF,
         ]);
     }
 
@@ -179,7 +180,7 @@ class ContractSemesterController extends Controller
      * Every contract shown on the semester page (or the ticked ones), one per page, ready to print or
      * save as a single PDF from the browser. Valid contracts only, unless void ones are asked for.
      */
-    public function print(Request $request, ContractSemester $semester): View|RedirectResponse
+    public function print(Request $request, ContractSemester $semester, PdfRenderer $pdf): View|RedirectResponse|Response
     {
         Gate::authorize('view', $semester);
 
@@ -194,20 +195,30 @@ class ContractSemesterController extends Controller
             return $this->flash(redirect()->route('contracts.semesters.show', $semester), 'There are no contracts to print with these filters.', 'error');
         }
 
-        if ($total > self::MAX_PRINT) {
-            return $this->flash(redirect()->route('contracts.semesters.show', $semester), "That is {$total} contracts; print at most ".self::MAX_PRINT.' at a time (choose a branch).', 'error');
+        $parts = (int) ceil($total / self::PER_PDF);
+        $part = (int) $request->query('part');
+
+        // A large selection comes in parts, so each PDF is made in well under a minute.
+        if ($parts > 1 && ($part < 1 || $part > $parts)) {
+            return view('contracts.semesters.print', [
+                'semester' => $semester,
+                'total' => $total,
+                'parts' => collect(range(1, $parts))->map(fn (int $number): array => [
+                    'number' => $number,
+                    'from' => ($number - 1) * self::PER_PDF + 1,
+                    'to' => min($number * self::PER_PDF, $total),
+                    'url' => $request->fullUrlWithQuery(['part' => $number]),
+                ]),
+            ]);
         }
 
-        $contracts = $query->orderBy('employee_name')->get();
+        $contracts = $query->orderBy('employee_name')->orderBy('id')->skip((max($part, 1) - 1) * self::PER_PDF)->take(self::PER_PDF)->get();
+        $name = str_replace(' ', '-', strtolower($semester->label)).($parts > 1 ? '-part-'.max($part, 1) : '').'.pdf';
 
-        return view('contracts.semesters.print', [
-            'semester' => $semester,
-            'contracts' => $contracts,
-            'bodies' => $contracts->mapWithKeys(fn (Contract $contract): array => [$contract->id => CertificateRenderer::html($contract->content['blocks'], [
-                'companyName' => $contract->content['companyName'],
-                'font' => $contract->content['font'],
-                'logoUrl' => $contract->content['logoId'] ? route('files.show', $contract->content['logoId'], false) : null,
-            ])]),
+        return response($pdf->contracts($contracts, $semester->label.' — '.$contracts->count().' contract(s)'), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$name.'"',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 

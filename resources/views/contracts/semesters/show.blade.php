@@ -12,7 +12,7 @@
         @unless ($closed)
             <a class="btn-primary" href="{{ route('contracts.create', ['semester' => $semester->id]) }}"><x-icon name="plus" /> Issue contracts</a>
         @endunless
-        <a class="btn-secondary" href="{{ route('contracts.semesters.print', [$semester, ...$printFilters]) }}"><x-icon name="printer" /> Print {{ $filters ? 'these' : 'all' }}</a>
+        <a class="btn-secondary" href="{{ route('contracts.semesters.print', [$semester, ...$printFilters]) }}" target="_blank" rel="noopener"><x-icon name="printer" /> Print {{ $filters ? 'these' : 'all' }}</a>
     </x-slot:actions>
 
     @if ($errors->has('form'))
@@ -98,7 +98,7 @@
             @endif
         </section>
     @else
-        <form method="get" action="{{ route('contracts.semesters.print', $semester) }}" class="card overflow-hidden">
+        <form method="get" action="{{ route('contracts.semesters.print', $semester) }}" target="_blank" class="card overflow-hidden">
             @if ($contracts->isEmpty())
                 <x-empty-state :title="$filtered ? 'No contracts match.' : 'No contracts in this semester yet.'" :text="$closed ? 'This semester is closed.' : 'Issue them from “Not yet contracted”.'" />
             @else
@@ -131,7 +131,7 @@
                     </table>
                 </div>
                 <div class="flex flex-wrap items-center gap-3 border-t border-line p-4">
-                    <span class="text-xs text-muted">Tick contracts to print only those, or use “Print {{ $filters ? 'these' : 'all' }}” above for every valid contract shown (up to {{ $maxPrint }} at a time).</span>
+                    <span class="text-xs text-muted">Tick contracts to print only those, or use “Print {{ $filters ? 'these' : 'all' }}” above for every valid contract shown. They open as one PDF ready to print (in parts of {{ $maxPrint }} for a large semester).</span>
                     <button class="btn-secondary btn-sm"><x-icon name="printer" class="size-3.5" /> Print ticked</button>
                 </div>
                 <x-pagination :paginator="$contracts" />

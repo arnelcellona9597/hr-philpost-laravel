@@ -219,6 +219,11 @@ class CertificateRenderer
     {
         $entries = array_values(array_filter($block['signers'], fn (array $signer): bool => trim($signer['name'].$signer['title']) !== ''));
 
+        // Contract PDFs draw these on each page themselves, so the last page can go without (PdfRenderer::contracts).
+        if ($options['sideNamesOnCanvas'] ?? false) {
+            return '';
+        }
+
         if (! ($options['pdf'] ?? false)) {
             $items = implode('', array_map(fn (array $signer): string => '<div class="cert-side-item"><div class="cert-side-text"><strong>'.self::inline($signer['name'], $options).'</strong><br>'.self::inline($signer['title'], $options).'</div></div>', $entries));
 
