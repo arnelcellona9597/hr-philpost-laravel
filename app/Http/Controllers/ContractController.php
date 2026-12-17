@@ -126,6 +126,7 @@ class ContractController extends Controller
             'issuedDate' => old('issued_date', HrDate::today()),
             'settings' => $settings,
             'scopes' => ContractScope::query()->where('active', true)->orderBy('name')->get(),
+            'wageRates' => $this->contracts->wageRates(HrDate::isValid($start) ? $start : HrDate::today()),
             'ready' => $ready,
             'tooMany' => count($people) > ContractService::MAX_BULK,
             'rows' => array_map(fn (Employee $employee): array => ['employee' => $employee, ...$this->contracts->defaults($employee, $settings, $start, $end), 'checked' => $chosen === null || $employee->id === $chosen->id], array_slice($people, 0, ContractService::MAX_BULK)),
@@ -157,6 +158,8 @@ class ContractController extends Controller
         $rows = array_map(fn (array $row): array => [
             ...$shared,
             ...array_intersect_key($row, array_flip(['employee', 'position', 'office', 'place_of_service', 'address', 'daily_wage'])),
+            // The wage order of the row's region, when its wage was taken from one; otherwise the shared reference.
+            ...(trim((string) ($row['wage_order'] ?? '')) !== '' ? ['wage_order' => $row['wage_order']] : []),
             'scope' => ($row['scope'] ?? '') ?: $request->input('scope'),
         ], array_values(array_filter($grid, fn (mixed $row): bool => is_array($row) && ($row['selected'] ?? false))));
 

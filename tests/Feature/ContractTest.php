@@ -4,13 +4,17 @@ use App\Enums\Classification;
 use App\Enums\ContractStatus;
 use App\Enums\EmploymentStatus;
 use App\Enums\Gender;
+use App\Enums\Region;
 use App\Exceptions\UserFacingException;
+use App\Models\Branch;
 use App\Models\Contract;
 use App\Models\ContractScope;
 use App\Models\ContractSetting;
 use App\Models\ContractTemplate;
 use App\Models\Employee;
+use App\Models\PayChange;
 use App\Models\User;
+use App\Models\WageOrder;
 use App\Services\ContractService;
 use App\Services\ContractWordExporter;
 use App\Services\PdfRenderer;
@@ -480,4 +484,35 @@ it('names the Area Director without credentials in the body, and with them where
         ->toContain('"name":"Bruce S. Concepcion, CSE, CSP"')
         ->and(ContractBlocks::withoutCredentials('Juan D. Cruz, Jr., CPA'))->toBe('Juan D. Cruz, Jr.')
         ->and(ContractBlocks::withoutCredentials('Ana R. Reyes'))->toBe('Ana R. Reyes');
+});
+
+it('offers each worker the minimum wage of their region on the start date, unless they are paid more', function () {
+    $gensan = Branch::factory()->create(['region' => Region::RegionXii]);
+    $cotabato = Branch::factory()->create(['region' => Region::Barmm, 'wage_area' => 'Cotabato City']);
+    WageOrder::factory()->create(['region' => Region::RegionXii, 'order_number' => 'RB XII-25', 'daily_rate_centavos' => 46_000, 'effective_on' => '2025-12-15']);
+    WageOrder::factory()->create(['region' => Region::RegionXii, 'order_number' => 'XII-26 (2nd tranche)', 'daily_rate_centavos' => 50_100, 'effective_on' => '2027-01-01']);
+    WageOrder::factory()->create(['region' => Region::Barmm, 'area' => 'Cotabato City', 'order_number' => 'BARMM-05', 'daily_rate_centavos' => 46_100, 'effective_on' => '2026-12-01']);
+    $new = cosEmployee(['last_name' => 'Newworker', 'region' => null, 'station_id' => $gensan->id]);
+    $paidMore = cosEmployee(['last_name' => 'Paidmore', 'region' => null, 'station_id' => $gensan->id]);
+    PayChange::factory()->create(['employee_id' => $paidMore->id, 'effective_on' => '2026-01-01', 'amount_centavos' => 52_000]);
+    $barmm = cosEmployee(['last_name' => 'Cityworker', 'region' => null, 'station_id' => $cotabato->id]);
+    $service = app(ContractService::class);
+    $settings = ContractSetting::current();
+
+    expect($service->defaults($new, $settings, '2027-01-01', '2027-06-30'))->toMatchArray(['daily_wage' => '501.00', 'wage_order' => 'XII-26 (2nd tranche)', 'wage_key' => 'Region XII|', 'wage_source' => 'Regional minimum · XII-26 (2nd tranche)'])
+        ->and($service->defaults($new, $settings, '2026-07-01', '2026-12-31')['daily_wage'])->toBe('460.00')
+        ->and($service->defaults($paidMore, $settings, '2026-07-01', '2026-12-31'))->toMatchArray(['daily_wage' => '520.00', 'wage_order' => '', 'wage_source' => 'Pay history (above the minimum)'])
+        ->and($service->defaults($barmm, $settings, '2027-01-01', '2027-06-30'))->toMatchArray(['daily_wage' => '461.00', 'wage_key' => 'BARMM|Cotabato City'])
+        ->and(array_keys($service->wageRates('2027-01-01')))->toBe(['BARMM|Cotabato City', 'Region XII|']);
+
+    $this->get('/contracts/new?term_start=2027-01-01&term_end=2027-06-30')->assertOk()
+        ->assertSee('Wage region')->assertSee('BARMM · Cotabato City — ₱461.00')->assertSee('Regional minimum · XII-26 (2nd tranche)');
+
+    $this->post('/contracts', ['template' => $this->template->id, 'issued_date' => '2026-12-17', 'term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'wage_order' => 'RB XI-24', 'grid' => json_encode([
+        ['selected' => true, ...contractRow($new, ['term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'daily_wage' => '501.00', 'wage_order' => 'XII-26 (2nd tranche)'])],
+        ['selected' => true, ...contractRow($paidMore, ['term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'daily_wage' => '520.00', 'wage_order' => ''])],
+    ])])->assertRedirect();
+
+    expect(Contract::query()->where('employee_id', $new->id)->sole())->toMatchArray(['daily_wage_centavos' => 50_100, 'wage_order' => 'XII-26 (2nd tranche)'])
+        ->and(Contract::query()->where('employee_id', $paidMore->id)->sole()->wage_order)->toBe('RB XI-24');
 });

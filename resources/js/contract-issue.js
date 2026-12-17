@@ -39,6 +39,31 @@ form.addEventListener('change', (event) => {
   }
 })
 
+// Choosing a wage region fills in that region's minimum daily wage and its wage order; typing a wage by
+// hand makes it the worker's own rate.
+form.addEventListener('change', (event) => {
+  const row = event.target.closest('tr[data-row]')
+  if (!row) return
+
+  if (event.target.matches('[data-wage-region]')) {
+    const option = event.target.selectedOptions[0]
+    if (!option?.dataset.rate) return
+    row.querySelector('[data-field=daily_wage]').value = option.dataset.rate
+    row.querySelector('[data-field=wage_order]').value = option.dataset.order ?? ''
+    const source = row.querySelector('[data-wage-source]')
+    source.textContent = 'Regional minimum' + (option.dataset.order ? ' · ' + option.dataset.order : '')
+    source.classList.remove('text-danger')
+    source.classList.add('text-muted')
+  } else if (event.target.matches('[data-field=daily_wage]')) {
+    const region = row.querySelector('[data-wage-region]')
+    if (region.selectedOptions[0]?.dataset.rate !== event.target.value) {
+      region.value = ''
+      row.querySelector('[data-field=wage_order]').value = ''
+      row.querySelector('[data-wage-source]').textContent = 'Typed'
+    }
+  }
+})
+
 form.addEventListener('submit', () => {
   const list = rows.map((row) => ({
     selected: row.querySelector('[data-selected]').checked,
