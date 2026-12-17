@@ -299,13 +299,15 @@ class ContractWordExporter
     private function signatory(Section $section, array $block): void
     {
         $line = $block['line'] ?? true;
-        $width = ($block['spread'] ?? 'normal') === 'wide' ? 6760 : 3000;
+        $wide = ($block['spread'] ?? 'normal') === 'wide';
         $table = $section->addTable(['alignment' => self::ALIGN[$block['align']] ?? Jc::START, 'cellMargin' => $line ? 80 : 0]);
         $row = $table->addRow();
         $alignment = $block['align'] === 'left' ? Jc::START : Jc::CENTER;
+        $last = count($block['signers']) - 1;
 
-        foreach ($block['signers'] as $signer) {
-            $cell = $row->addCell($width);
+        foreach (array_values($block['signers']) as $index => $signer) {
+            // Wide: a 325pt column plus a 24pt gap (6980 twips), the last signer in the rest of the 6.5in line.
+            $cell = $row->addCell($wide ? ($index < $last ? 6980 : max(2000, 9360 - 6980 * $last)) : 3000);
             $label = $this->plain($signer['label']);
 
             if ($label !== '' || $line) {

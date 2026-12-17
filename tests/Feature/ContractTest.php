@@ -448,3 +448,16 @@ it('hangs clause numbers and underlines text like the office contract', function
         ->toContain('cert-li-inset')->toContain('<strong><u>')->toContain('cert-gap')->not->toContain('<u>_')
         ->and($html)->toContain('<u>July 01, 2026 up to December 31, 2026,</u>');
 });
+
+it('widens only the left column of a wide signatory row, so the right-hand signers line up near the margin', function () {
+    $block = ['type' => 'signatory', 'align' => 'left', 'line' => false, 'spread' => 'wide', 'signers' => [
+        ['label' => '', 'name' => 'Ana R. Reyes', 'title' => 'Acting Area Director'],
+        ['label' => '', 'name' => 'Maylin Sample', 'title' => 'Service Contractor'],
+    ]];
+
+    $pdf = CertificateRenderer::html([$block], ['companyName' => 'PHLPost', 'font' => 'calibri', 'pdf' => true]);
+
+    expect(substr_count($pdf, 'cert-sig-cell cert-sig-wide'))->toBe(1)
+        ->and($pdf)->toMatch('/cert-sig-cell cert-sig-wide">.*Ana R\. Reyes.*<td class="cert-sig-cell">.*Maylin Sample/s')
+        ->and(CertificateRenderer::html([$block], ['companyName' => 'PHLPost', 'font' => 'calibri']))->toContain('cert-signatory cert-left cert-sig-wide cert-sig-plain');
+});
