@@ -198,7 +198,9 @@ class CertificateRenderer
             return '<div class="cert-signatory cert-'.e($block['align']).($wide ? ' cert-sig-wide' : '').$plain.'">'.implode('', $columns).'</div>';
         }
 
-        $cells = implode('<td class="cert-sig-gap"></td>', array_map(fn (string $column): string => '<td class="cert-sig-cell'.($wide ? ' cert-sig-wide' : '').'">'.$column.'</td>', $columns));
+        // A wide spread widens every column but the last, so the right-hand signers line up near the margin.
+        $last = count($columns) - 1;
+        $cells = implode('<td class="cert-sig-gap"></td>', array_map(fn (string $column, int $index): string => '<td class="cert-sig-cell'.($wide && $index < $last ? ' cert-sig-wide' : '').'">'.$column.'</td>', $columns, array_keys($columns)));
         $before = in_array($block['align'], ['center', 'right'], true) ? '<td></td>' : '';
         $after = in_array($block['align'], ['center', 'left'], true) ? '<td></td>' : '';
 
