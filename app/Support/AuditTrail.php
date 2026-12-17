@@ -11,6 +11,7 @@ use App\Models\CertificateTemplate;
 use App\Models\Concerns\IsSingleton;
 use App\Models\Contract;
 use App\Models\ContractScope;
+use App\Models\ContractSemester;
 use App\Models\ContractSetting;
 use App\Models\ContractTemplate;
 use App\Models\EmailTemplate;
@@ -74,6 +75,7 @@ class AuditTrail
         Certificate::class => ['certificates', 'control_number'],
         CertificateTemplate::class => ['certificate-templates', 'name'],
         Contract::class => ['contracts', 'control_number'],
+        ContractSemester::class => ['contract-semesters', 'label'],
         ContractTemplate::class => ['contract-templates', 'name'],
         ContractScope::class => ['contract-scopes', 'name'],
         PayrollPeriod::class => ['payroll-periods', 'name'],

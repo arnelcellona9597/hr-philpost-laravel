@@ -435,7 +435,7 @@
                                 <a href="{{ route('contracts.show', $contract) }}" class="flex items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-surface-2">
                                     <span class="min-w-0">
                                         <span class="block font-medium tabular">{{ $contract->control_number }}</span>
-                                        <span class="block truncate text-xs text-muted">{{ HrDate::format($contract->term_start) }} – {{ HrDate::format($contract->term_end) }}</span>
+                                        <span class="block truncate text-xs text-muted">{{ $contract->semester ? $contract->semester->label.' · ' : '' }}{{ HrDate::format($contract->term_start) }} – {{ HrDate::format($contract->term_end) }}</span>
                                     </span>
                                     <span class="{{ $contract->isVoid() ? 'badge-danger' : 'badge-success' }}">{{ $contract->status->value }}</span>
                                 </a>

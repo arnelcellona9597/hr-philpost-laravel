@@ -4,6 +4,7 @@
 
 <x-layouts.app title="Contracts" heading="Contracts of service" description="Issue, print and track numbered contracts for contract of service workers. Each contract keeps the exact text it was issued with.">
     <x-slot:actions>
+        <a class="btn-secondary" href="{{ route('contracts.semesters.index') }}"><x-icon name="calendar" /> Semesters</a>
         <a class="btn-secondary" href="{{ route('contracts.settings') }}"><x-icon name="settings" /> Officials and wages</a>
         <a class="btn-secondary" href="{{ route('contracts.templates.index') }}"><x-icon name="edit" /> Templates</a>
         <a class="btn-secondary" href="{{ route('contracts.scopes.index') }}"><x-icon name="clipboard" /> Scopes of service</a>
@@ -24,6 +25,23 @@
         <div class="min-w-56 flex-1">
             <label for="q" class="label">Search</label>
             <input class="input" id="q" name="q" type="search" value="{{ $search }}" placeholder="Number, name, position or office" />
+        </div>
+        <div>
+            <label for="year" class="label">Year</label>
+            <select class="input" id="year" name="year">
+                <option value="">All years</option>
+                @foreach ($years as $option)
+                    <option value="{{ $option }}" @selected($option === $year)>{{ $option }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div>
+            <label for="semester" class="label">Semester</label>
+            <select class="input" id="semester" name="semester">
+                <option value="">Both</option>
+                <option value="1" @selected($semesterNumber === 1)>1st (Jan–Jun)</option>
+                <option value="2" @selected($semesterNumber === 2)>2nd (Jul–Dec)</option>
+            </select>
         </div>
         <div>
             <label for="template" class="label">Template</label>
@@ -66,6 +84,7 @@
                             <th>Worker</th>
                             <th class="hidden lg:table-cell">Position</th>
                             <th>Term</th>
+                            <th class="hidden md:table-cell">Semester</th>
                             <th>Status</th>
                         </tr>
                     </thead>
@@ -77,6 +96,7 @@
                                 <td>{{ $contract->employee_name }}<span class="block text-xs text-muted">{{ $contract->office }}</span></td>
                                 <td class="hidden text-fg-2 lg:table-cell">{{ $contract->position }}</td>
                                 <td class="whitespace-nowrap text-fg-2 tabular">{{ HrDate::format($contract->term_start) }} – {{ HrDate::format($contract->term_end) }}</td>
+                                <td class="hidden whitespace-nowrap md:table-cell">@if ($contract->semester)<a class="text-fg-2 hover:text-primary-ink" href="{{ route('contracts.semesters.show', $contract->semester) }}">{{ $contract->semester->label }}</a>@endif</td>
                                 <td>
                                     <span class="{{ $contract->isVoid() ? 'badge-danger' : 'badge-success' }}">{{ $contract->status->value }}</span>
                                     @if (! $contract->isVoid() && $contract->term_end->toDateString() >= $today && $contract->term_end->toDateString() <= $soon)
