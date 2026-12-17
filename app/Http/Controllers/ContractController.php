@@ -7,6 +7,7 @@ use App\Exceptions\UserFacingException;
 use App\Http\Controllers\Concerns\RespondsToForms;
 use App\Models\Contract;
 use App\Models\ContractScope;
+use App\Models\ContractSemester;
 use App\Models\ContractSetting;
 use App\Models\ContractTemplate;
 use App\Models\Employee;
@@ -46,11 +47,14 @@ class ContractController extends Controller
         $templateId = (int) $request->query('template') ?: null;
         $status = ContractStatus::tryFrom((string) $request->query('status'));
         $ending = $request->boolean('ending');
+        $year = (int) $request->query('year') ?: null;
+        $semesterNumber = in_array((int) $request->query('semester'), [1, 2], true) ? (int) $request->query('semester') : null;
         $today = HrDate::today();
         $soon = HrDate::addDays($today, self::ENDING_SOON_DAYS);
         $endingSoon = fn (): Builder => Contract::query()->where('status', ContractStatus::Valid->value)->whereBetween('term_end', [$today, $soon]);
 
         $contracts = Contract::query()
+            ->with('semester')
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $like = '%'.addcslashes($search, '%_\\').'%';
 
@@ -58,6 +62,7 @@ class ContractController extends Controller
             })
             ->when($templateId, fn (Builder $query) => $query->where('template_id', $templateId))
             ->when($status, fn (Builder $query) => $query->where('status', $status->value))
+            ->when($year || $semesterNumber, fn (Builder $query) => $query->whereHas('semester', fn (Builder $semester) => $semester->when($year, fn (Builder $q) => $q->where('year', $year))->when($semesterNumber, fn (Builder $q) => $q->where('semester', $semesterNumber))))
             ->when($ending, fn (Builder $query) => $query->where('status', ContractStatus::Valid->value)->whereBetween('term_end', [$today, $soon]))
             ->orderByDesc('term_start')
             ->orderByDesc('id')
@@ -74,7 +79,10 @@ class ContractController extends Controller
             'endingCount' => $endingSoon()->count(),
             'today' => $today,
             'soon' => $soon,
-            'filtered' => $search !== '' || $templateId !== null || $status !== null || $ending,
+            'filtered' => $search !== '' || $templateId !== null || $status !== null || $ending || $year !== null || $semesterNumber !== null,
+            'year' => $year,
+            'semesterNumber' => $semesterNumber,
+            'years' => ContractSemester::query()->distinct()->orderByDesc('year')->pluck('year'),
             'maxZip' => self::MAX_ZIP,
         ]);
     }
@@ -85,8 +93,22 @@ class ContractController extends Controller
 
         $templates = ContractTemplate::query()->where('active', true)->orderBy('sort_order')->orderBy('name')->get();
         $settings = ContractSetting::current();
-        $start = (string) old('term_start', $request->query('term_start'));
-        $end = (string) old('term_end', $request->query('term_end'));
+        $semester = ContractSemester::query()->find((int) old('semester', $request->query('semester')));
+
+        if ($semester?->isClosed()) {
+            $semester = null;
+        }
+
+        if ($semester !== null) {
+            // Shown as the semester's defaults on this page only; the saved settings are untouched.
+            $settings = (clone $settings)->forceFill([
+                'wage_order' => $semester->wage_order ?? $settings->wage_order,
+                'premium_percent' => $semester->premium_percent ?? $settings->premium_percent,
+            ]);
+        }
+
+        $start = (string) old('term_start', $request->query('term_start', $semester?->term_start?->toDateString()));
+        $end = (string) old('term_end', $request->query('term_end', $semester?->term_end?->toDateString()));
         $ready = HrDate::isValid($start) && HrDate::isValid($end) && $end >= $start;
         $chosen = Employee::query()->with('station')->find((int) $request->query('employee'));
         $people = $ready ? $this->contracts->candidates($start, $end) : ($chosen === null ? [] : [$chosen]);
@@ -97,7 +119,8 @@ class ContractController extends Controller
 
         return view('contracts.create', [
             'templates' => $templates,
-            'templateId' => (int) old('template', $request->query('template')) ?: $templates->first()?->id,
+            'templateId' => (int) old('template', $request->query('template')) ?: ($templates->firstWhere('id', $semester?->template_id)?->id ?? $templates->first()?->id),
+            'semester' => $semester,
             'termStart' => $start,
             'termEnd' => $end,
             'issuedDate' => old('issued_date', HrDate::today()),
@@ -138,7 +161,8 @@ class ContractController extends Controller
         ], array_values(array_filter($grid, fn (mixed $row): bool => is_array($row) && ($row['selected'] ?? false))));
 
         try {
-            $issued = $this->contracts->issueMany($request->user(), $request->integer('template') ?: null, $rows, (string) $request->input('issued_date'));
+            $semester = $request->filled('semester') ? ContractSemester::query()->find($request->integer('semester')) : null;
+            $issued = $this->contracts->issueMany($request->user(), $request->integer('template') ?: null, $rows, (string) $request->input('issued_date'), $semester);
         } catch (UserFacingException $exception) {
             return $this->refused($exception->getMessage());
         }
@@ -147,7 +171,9 @@ class ContractController extends Controller
             return $this->flash(redirect()->route('contracts.show', $issued[0]), "Contract {$issued[0]->control_number} issued. Print it or download the PDF or Word file.");
         }
 
-        return $this->flash(redirect()->route('contracts.index'), count($issued).' contracts issued, '.$issued[0]->control_number.' to '.end($issued)->control_number.'.');
+        $after = isset($semester) && $semester ? redirect()->route('contracts.semesters.show', $semester) : redirect()->route('contracts.index');
+
+        return $this->flash($after, count($issued).' contracts issued, '.$issued[0]->control_number.' to '.end($issued)->control_number.'.');
     }
 
     public function show(Contract $contract): View

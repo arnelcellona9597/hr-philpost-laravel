@@ -19,7 +19,17 @@
         </div>
     @endif
 
+    @if ($semester)
+        <p class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary-soft px-4 py-3 text-sm text-primary-ink">
+            <span>Issuing for <strong>{{ $semester->label }}</strong> ({{ HrDate::format($semester->term_start) }} – {{ HrDate::format($semester->term_end) }}). Contracts must fall within these dates; each worker's last contract fills in their details.</span>
+            <a class="underline" href="{{ route('contracts.semesters.show', $semester) }}">Back to the semester</a>
+        </p>
+    @endif
+
     <form method="get" action="{{ route('contracts.create') }}" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
+        @if ($semester)
+            <input type="hidden" name="semester" value="{{ $semester->id }}" />
+        @endif
         <div class="min-w-56">
             <label class="label" for="template">Template</label>
             <select class="input" id="template" name="template">
@@ -49,6 +59,9 @@
             <input type="hidden" name="template" value="{{ $templateId }}" />
             <input type="hidden" name="term_start" value="{{ $termStart }}" />
             <input type="hidden" name="term_end" value="{{ $termEnd }}" />
+            @if ($semester)
+                <input type="hidden" name="semester" value="{{ $semester->id }}" />
+            @endif
 
             <section class="card mb-4 grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
                 <div>

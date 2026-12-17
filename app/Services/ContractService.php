@@ -9,6 +9,7 @@ use App\Enums\RateType;
 use App\Exceptions\UserFacingException;
 use App\Models\Contract;
 use App\Models\ContractScope;
+use App\Models\ContractSemester;
 use App\Models\ContractSetting;
 use App\Models\ContractTemplate;
 use App\Models\DocumentSequence;
@@ -124,13 +125,15 @@ class ContractService
 
     /**
      * Issue a contract for each row, all or none. Every row is checked first, and the messages name the row.
+     * Each contract belongs to a semester: the one given, whose dates it must fit in, or else the one its
+     * term starts in (created with the usual dates if needed). A closed semester takes no new contracts.
      *
      * @param  list<array<string, mixed>>  $rows  Each with `employee` and the fields of {@see self::terms()}
      * @return list<Contract>
      *
      * @throws UserFacingException
      */
-    public function issueMany(User $user, ?int $templateId, array $rows, ?string $issuedDate): array
+    public function issueMany(User $user, ?int $templateId, array $rows, ?string $issuedDate, ?ContractSemester $semester = null): array
     {
         $template = $templateId ? ContractTemplate::query()->find($templateId) : null;
 
@@ -162,7 +165,11 @@ class ContractService
 
         $settings = ContractSetting::current();
 
-        return DB::transaction(function () use ($user, $template, $rows, $issuedDate, $settings, $needsScope): array {
+        if ($semester?->isClosed()) {
+            throw new UserFacingException("{$semester->label} is closed. Reopen it to issue contracts.");
+        }
+
+        return DB::transaction(function () use ($user, $template, $rows, $issuedDate, $settings, $needsScope, $semester): array {
             $employees = Employee::query()->with('station')->whereIn('id', array_filter(array_map(fn (array $row): int => (int) ($row['employee'] ?? 0), $rows)))->lockForUpdate()->get()->keyBy('id');
             $prepared = [];
             $errors = [];
@@ -183,7 +190,7 @@ class ContractService
                     }
 
                     $this->assertNoOverlap($employee, $terms, $prepared);
-                    $prepared[] = [$employee, $terms];
+                    $prepared[] = [$employee, $terms, $this->semesterFor($semester, $terms)];
                 } catch (InvalidArgumentException $exception) {
                     $errors[] = "{$name}: {$exception->getMessage()}";
                 }
@@ -195,10 +202,11 @@ class ContractService
 
             $contracts = [];
 
-            foreach ($prepared as [$employee, $terms]) {
+            foreach ($prepared as [$employee, $terms, $home]) {
                 $controlNumber = DocumentSequence::nextContractNumber($template->prefix, (int) substr($issuedDate, 0, 4));
                 $contract = new Contract(['template_id' => $template->id, 'employee_id' => $employee->id]);
                 $contract->forceFill([
+                    'semester_id' => $home->id,
                     'control_number' => $controlNumber,
                     'template_name' => $template->name,
                     'employee_name' => ContractBlocks::values($employee, $terms, $settings, $issuedDate, null, '')['fullName'],
@@ -226,6 +234,10 @@ class ContractService
 
         if ($contract->isVoid()) {
             throw new UserFacingException('This contract is already void. Issue a new one instead.');
+        }
+
+        if ($contract->semester?->isClosed()) {
+            throw new UserFacingException("{$contract->semester->label} is closed. Reopen it to void this contract.");
         }
 
         if ($reason === '') {
@@ -305,8 +317,34 @@ class ContractService
     }
 
     /**
+     * The semester a contract goes in.
+     *
      * @param  Terms  $terms
-     * @param  list<array{0: Employee, 1: array<string, mixed>}>  $prepared  Rows already accepted in this batch
+     *
+     * @throws InvalidArgumentException when it doesn't fit the chosen semester, or its semester is closed
+     */
+    private function semesterFor(?ContractSemester $semester, array $terms): ContractSemester
+    {
+        if ($semester !== null) {
+            if (! $semester->covers($terms['term_start'], $terms['term_end'])) {
+                throw new InvalidArgumentException('dates must fall within '.$semester->label.' ('.HrDate::format($semester->term_start).' – '.HrDate::format($semester->term_end).').');
+            }
+
+            return $semester;
+        }
+
+        $home = ContractSemester::forDate($terms['term_start']);
+
+        if ($home->isClosed()) {
+            throw new InvalidArgumentException("starts in {$home->label}, which is closed. Reopen it first.");
+        }
+
+        return $home;
+    }
+
+    /**
+     * @param  Terms  $terms
+     * @param  list<array{0: Employee, 1: array<string, mixed>, 2?: ContractSemester}>  $prepared  Rows already accepted in this batch
      *
      * @throws InvalidArgumentException
      */
