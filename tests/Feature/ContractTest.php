@@ -461,3 +461,17 @@ it('widens only the left column of a wide signatory row, so the right-hand signe
         ->and($pdf)->toMatch('/cert-sig-cell cert-sig-wide">.*Ana R\. Reyes.*<td class="cert-sig-cell">.*Maylin Sample/s')
         ->and(CertificateRenderer::html([$block], ['companyName' => 'PHLPost', 'font' => 'calibri']))->toContain('cert-signatory cert-left cert-sig-wide cert-sig-plain');
 });
+
+it('names the Area Director without credentials in the body, and with them where the contract is signed', function () {
+    ContractSetting::current()->update(['area_director_name' => 'Bruce S. Concepcion, CSE, CSP', 'area_director_title' => 'Acting Area Director']);
+    $employee = cosEmployee();
+
+    $contract = app(ContractService::class)->issue($this->hr, $this->template->id, $employee->id, contractRow($employee), '2026-06-20');
+    $text = json_encode($contract->content['blocks']);
+
+    expect($text)->toContain('duly represented herewith by Acting Area Director, **~~BRUCE S. CONCEPCION~~**')
+        ->toContain('personally came and appeared, **~~BRUCE S. CONCEPCION~~**, in')
+        ->toContain('"name":"Bruce S. Concepcion, CSE, CSP"')
+        ->and(ContractBlocks::withoutCredentials('Juan D. Cruz, Jr., CPA'))->toBe('Juan D. Cruz, Jr.')
+        ->and(ContractBlocks::withoutCredentials('Ana R. Reyes'))->toBe('Ana R. Reyes');
+});
