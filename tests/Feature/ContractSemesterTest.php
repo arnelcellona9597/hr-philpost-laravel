@@ -134,10 +134,13 @@ it('finds contracts by name, year and semester, and prints a semester in one go'
 
     $this->get("/contracts/semesters/{$first->id}?branch={$mati->id}")->assertOk()->assertSee('Abad')->assertDontSee('Bautista');
 
-    $print = $this->get("/contracts/semesters/{$first->id}/print")->assertOk()->assertSee('1st Semester 2027 — 2 contract(s)');
-    expect(substr_count($print->getContent(), 'cert-paper'))->toBe(2);
+    $print = $this->get("/contracts/semesters/{$first->id}/print")->assertOk();
+    expect($print->headers->get('Content-Type'))->toBe('application/pdf')
+        ->and($print->headers->get('Content-Disposition'))->toBe('inline; filename="1st-semester-2027.pdf"')
+        ->and(preg_match_all('/\/Type\s*\/Page[^s]/', $print->getContent()))->toBeGreaterThanOrEqual(4);
 
-    $this->get("/contracts/semesters/{$first->id}/print?branch={$mati->id}")->assertOk()->assertSee('1st Semester 2027 — 1 contract(s)');
+    $branch = $this->get("/contracts/semesters/{$first->id}/print?branch={$mati->id}")->assertOk();
+    expect(preg_match_all('/\/Type\s*\/Page[^s]/', $branch->getContent()))->toBeLessThan(preg_match_all('/\/Type\s*\/Page[^s]/', $print->getContent()));
 });
 
 it('places existing contracts in the semester their term starts in', function () {

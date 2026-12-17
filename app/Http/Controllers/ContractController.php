@@ -183,11 +183,19 @@ class ContractController extends Controller
         return view('contracts.show', ['contract' => $contract, 'body' => $this->renderHtml($contract->content)]);
     }
 
-    public function print(Contract $contract): View
+    /**
+     * The contract as a PDF opened in the browser, ready to print. The PDF, unlike a browser's own printing,
+     * can leave the names off the margin of the last page, as on the office's contract.
+     */
+    public function print(Contract $contract, PdfRenderer $pdf): Response
     {
         Gate::authorize('view', $contract);
 
-        return view('contracts.print', ['contract' => $contract, 'body' => $this->renderHtml($contract->content)]);
+        return response($pdf->contract($contract), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$pdf->contractFilename($contract).'"',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function pdf(Contract $contract, PdfRenderer $pdf): Response
