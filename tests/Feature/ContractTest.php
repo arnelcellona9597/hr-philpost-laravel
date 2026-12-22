@@ -175,7 +175,7 @@ it('issues from the page, one contract or a group', function () {
     $grid[] = ['selected' => false, ...contractRow(cosEmployee())];
 
     $this->post('/contracts', ['template' => $this->template->id, 'issued_date' => '2026-06-20', 'term_start' => '2026-07-01', 'term_end' => '2026-12-31', 'grid' => json_encode($grid)])
-        ->assertRedirect('/contracts');
+        ->assertRedirect('/contracts/batch?ids='.urlencode('1,2'));
 
     expect(Contract::query()->count())->toBe(2);
 

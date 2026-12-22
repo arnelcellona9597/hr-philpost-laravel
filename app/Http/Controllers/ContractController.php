@@ -33,7 +33,10 @@ class ContractController extends Controller
 
     private const PER_PAGE = 25;
 
-    private const MAX_ZIP = 40;
+    private const MAX_ZIP = 100;
+
+    /** The most contracts in one printable PDF. */
+    private const MAX_BATCH_PDF = 100;
 
     private const ENDING_SOON_DAYS = 30;
 
@@ -45,6 +48,7 @@ class ContractController extends Controller
 
         $search = mb_substr(trim((string) $request->query('q')), 0, 100);
         $templateId = (int) $request->query('template') ?: null;
+        $scopeId = (int) $request->query('scope') ?: null;
         $status = ContractStatus::tryFrom((string) $request->query('status'));
         $ending = $request->boolean('ending');
         $year = (int) $request->query('year') ?: null;
@@ -61,6 +65,7 @@ class ContractController extends Controller
                 $query->where(fn (Builder $any) => $any->where('control_number', 'like', $like)->orWhere('employee_name', 'like', $like)->orWhere('position', 'like', $like)->orWhere('office', 'like', $like));
             })
             ->when($templateId, fn (Builder $query) => $query->where('template_id', $templateId))
+            ->when($scopeId, fn (Builder $query) => $query->where('contract_scope_id', $scopeId))
             ->when($status, fn (Builder $query) => $query->where('status', $status->value))
             ->when($year || $semesterNumber, fn (Builder $query) => $query->whereHas('semester', fn (Builder $semester) => $semester->when($year, fn (Builder $q) => $q->where('year', $year))->when($semesterNumber, fn (Builder $q) => $q->where('semester', $semesterNumber))))
             ->when($ending, fn (Builder $query) => $query->where('status', ContractStatus::Valid->value)->whereBetween('term_end', [$today, $soon]))
@@ -79,7 +84,9 @@ class ContractController extends Controller
             'endingCount' => $endingSoon()->count(),
             'today' => $today,
             'soon' => $soon,
-            'filtered' => $search !== '' || $templateId !== null || $status !== null || $ending || $year !== null || $semesterNumber !== null,
+            'filtered' => $search !== '' || $templateId !== null || $scopeId !== null || $status !== null || $ending || $year !== null || $semesterNumber !== null,
+            'scopeId' => $scopeId,
+            'scopes' => ContractScope::query()->orderBy('name')->get(['id', 'name']),
             'year' => $year,
             'semesterNumber' => $semesterNumber,
             'years' => ContractSemester::query()->distinct()->orderByDesc('year')->pluck('year'),
@@ -109,9 +116,19 @@ class ContractController extends Controller
 
         $start = (string) old('term_start', $request->query('term_start', $semester?->term_start?->toDateString()));
         $end = (string) old('term_end', $request->query('term_end', $semester?->term_end?->toDateString()));
+        // Choosing another semester brings its dates, unless the dates given already fit inside it.
+        if ($semester !== null && ! (HrDate::isValid($start) && HrDate::isValid($end) && $semester->covers($start, $end))) {
+            [$start, $end] = [$semester->term_start->toDateString(), $semester->term_end->toDateString()];
+        }
+
         $ready = HrDate::isValid($start) && HrDate::isValid($end) && $end >= $start;
         $chosen = Employee::query()->with('station')->find((int) $request->query('employee'));
         $people = $ready ? $this->contracts->candidates($start, $end) : ($chosen === null ? [] : [$chosen]);
+        $scopeFilter = ContractScope::query()->where('active', true)->find((int) $request->query('scope'));
+
+        if ($scopeFilter !== null) {
+            $people = array_values(array_filter($people, fn (Employee $employee): bool => $this->contracts->belongsToScope($employee, $scopeFilter)));
+        }
 
         if ($chosen !== null && ! collect($people)->contains('id', $chosen->id)) {
             $people[] = $chosen;
@@ -121,6 +138,7 @@ class ContractController extends Controller
             'templates' => $templates,
             'templateId' => (int) old('template', $request->query('template')) ?: ($templates->firstWhere('id', $semester?->template_id)?->id ?? $templates->first()?->id),
             'semester' => $semester,
+            'openSemesters' => ContractSemester::query()->where('status', ContractSemester::OPEN)->orderByDesc('year')->orderByDesc('semester')->get(),
             'termStart' => $start,
             'termEnd' => $end,
             'issuedDate' => old('issued_date', HrDate::today()),
@@ -129,7 +147,8 @@ class ContractController extends Controller
             'wageRates' => $this->contracts->wageRates(HrDate::isValid($start) ? $start : HrDate::today()),
             'ready' => $ready,
             'tooMany' => count($people) > ContractService::MAX_BULK,
-            'rows' => array_map(fn (Employee $employee): array => ['employee' => $employee, ...$this->contracts->defaults($employee, $settings, $start, $end), 'checked' => $chosen === null || $employee->id === $chosen->id], array_slice($people, 0, ContractService::MAX_BULK)),
+            'scopeFilter' => $scopeFilter,
+            'rows' => array_map(fn (Employee $employee): array => ['employee' => $employee, ...$this->contracts->defaults($employee, $settings, $start, $end), ...($scopeFilter ? ['scope' => $scopeFilter->id] : []), 'checked' => $chosen === null || $employee->id === $chosen->id], array_slice($people, 0, ContractService::MAX_BULK)),
             'officialsMissing' => collect(array_keys(ContractSetting::OFFICIALS))->filter(fn (string $key): bool => trim((string) $settings->{"{$key}_name"}) === '')->isNotEmpty(),
         ]);
     }
@@ -174,9 +193,60 @@ class ContractController extends Controller
             return $this->flash(redirect()->route('contracts.show', $issued[0]), "Contract {$issued[0]->control_number} issued. Print it or download the PDF or Word file.");
         }
 
-        $after = isset($semester) && $semester ? redirect()->route('contracts.semesters.show', $semester) : redirect()->route('contracts.index');
+        $after = redirect()->route('contracts.batch', ['ids' => implode(',', array_map(fn (Contract $contract): int => $contract->id, $issued))]);
 
         return $this->flash($after, count($issued).' contracts issued, '.$issued[0]->control_number.' to '.end($issued)->control_number.'.');
+    }
+
+    /**
+     * Contracts just issued together, or any chosen list of them: preview, print or download them all, or one by one.
+     */
+    public function batch(Request $request): View
+    {
+        Gate::authorize('viewAny', Contract::class);
+
+        $ids = $this->ids($request);
+
+        return view('contracts.batch', [
+            'contracts' => Contract::query()->with(['semester', 'scope', 'employee.station'])->whereIn('id', $ids)->orderBy('employee_name')->get(),
+            'ids' => implode(',', $ids),
+            'maxPdf' => self::MAX_BATCH_PDF,
+        ]);
+    }
+
+    /**
+     * The chosen contracts as one PDF, opened in the browser to preview and print.
+     */
+    public function printMany(Request $request, PdfRenderer $pdf): Response|RedirectResponse
+    {
+        Gate::authorize('viewAny', Contract::class);
+
+        $ids = $this->ids($request);
+
+        if ($ids === [] || count($ids) > self::MAX_BATCH_PDF) {
+            return $this->flash(redirect()->route('contracts.index'), 'Choose from 1 to '.self::MAX_BATCH_PDF.' contracts to print together.', 'error');
+        }
+
+        $contracts = Contract::query()->whereIn('id', $ids)->orderBy('employee_name')->get();
+
+        return response($pdf->contracts($contracts, $contracts->count().' contract(s)'), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="contracts-'.HrDate::today().'.pdf"',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    /**
+     * Contract ids from "1,2,3" or ids[]=…, at most a page's worth.
+     *
+     * @return list<int>
+     */
+    private function ids(Request $request): array
+    {
+        $raw = $request->input('ids');
+        $values = is_array($raw) ? $raw : explode(',', (string) $raw);
+
+        return array_slice(array_values(array_unique(array_filter(array_map('intval', $values)))), 0, ContractService::MAX_BULK);
     }
 
     public function show(Contract $contract): View

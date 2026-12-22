@@ -6,6 +6,7 @@ use App\Enums\ContractStatus;
 use App\Http\Controllers\Concerns\RespondsToForms;
 use App\Models\Branch;
 use App\Models\Contract;
+use App\Models\ContractScope;
 use App\Models\ContractSemester;
 use App\Models\ContractSetting;
 use App\Models\ContractTemplate;
@@ -98,6 +99,7 @@ class ContractSemesterController extends Controller
         $tab = in_array($request->query('tab'), ['contracts', 'missing'], true) ? $request->query('tab') : 'contracts';
         $search = mb_substr(trim((string) $request->query('q')), 0, 100);
         $branch = (int) $request->query('branch') ?: null;
+        $scopeId = (int) $request->query('scope') ?: null;
         $status = ContractStatus::tryFrom((string) $request->query('status'));
         $start = $semester->term_start->toDateString();
         $end = $semester->term_end->toDateString();
@@ -109,8 +111,10 @@ class ContractSemesterController extends Controller
             'search' => $search,
             'branch' => $branch,
             'status' => $status,
-            'filtered' => $search !== '' || $branch !== null || $status !== null,
-            'contracts' => $this->filtered($semester, $search, $branch, $status)->with('employee.station')->orderBy('employee_name')->paginate(PageSize::resolve($request, self::PER_PAGE))->withQueryString(),
+            'filtered' => $search !== '' || $branch !== null || $status !== null || $scopeId !== null,
+            'scopeId' => $scopeId,
+            'scopes' => ContractScope::query()->orderBy('name')->get(['id', 'name']),
+            'contracts' => $this->filtered($semester, $search, $branch, $status, $scopeId)->with('employee.station')->orderBy('employee_name')->paginate(PageSize::resolve($request, self::PER_PAGE))->withQueryString(),
             'counts' => ['valid' => $semester->contracts()->where('status', ContractStatus::Valid->value)->count(), 'void' => $semester->contracts()->where('status', ContractStatus::Void->value)->count()],
             'missing' => collect($missing)->when($branch, fn ($people) => $people->where('station_id', $branch))->when($search !== '', fn ($people) => $people->filter(fn ($person): bool => str_contains(mb_strtolower($person->full_name), mb_strtolower($search))))->values(),
             'missingTotal' => count($missing),
@@ -188,7 +192,7 @@ class ContractSemesterController extends Controller
         $status = $request->query('status') === 'all' ? null : ($request->query('status') === 'Void' ? ContractStatus::Void : ContractStatus::Valid);
         $query = $ids !== []
             ? $semester->contracts()->whereIn('id', $ids)
-            : $this->filtered($semester, mb_substr(trim((string) $request->query('q')), 0, 100), (int) $request->query('branch') ?: null, $status);
+            : $this->filtered($semester, mb_substr(trim((string) $request->query('q')), 0, 100), (int) $request->query('branch') ?: null, $status, (int) $request->query('scope') ?: null);
         $total = (clone $query)->count();
 
         if ($total === 0) {
@@ -225,10 +229,11 @@ class ContractSemesterController extends Controller
     /**
      * @return Builder<Contract>
      */
-    private function filtered(ContractSemester $semester, string $search, ?int $branch, ?ContractStatus $status): Builder
+    private function filtered(ContractSemester $semester, string $search, ?int $branch, ?ContractStatus $status, ?int $scopeId = null): Builder
     {
         return Contract::query()
             ->where('semester_id', $semester->id)
+            ->when($scopeId, fn (Builder $query) => $query->where('contract_scope_id', $scopeId))
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $like = '%'.addcslashes($search, '%_\\').'%';
                 $query->where(fn (Builder $any) => $any->where('control_number', 'like', $like)->orWhere('employee_name', 'like', $like)->orWhere('position', 'like', $like)->orWhere('office', 'like', $like));

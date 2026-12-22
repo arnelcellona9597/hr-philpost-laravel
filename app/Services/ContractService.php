@@ -21,6 +21,7 @@ use App\Support\CertificateBlocks;
 use App\Support\ContractBlocks;
 use App\Support\HrDate;
 use App\Support\Money;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -34,6 +35,9 @@ class ContractService
 {
     public const MAX_BULK = 300;
 
+    /** @var Collection<int, ContractScope>|null */
+    private ?Collection $activeScopes = null;
+
     /**
      * The starting terms of a person's next contract, taken from their record and the shared settings.
      *
@@ -44,7 +48,7 @@ class ContractService
         $employee->loadMissing(['station', 'unit']);
         $last = Contract::query()->where('employee_id', $employee->id)->where('status', ContractStatus::Valid->value)->orderByDesc('term_end')->first();
 
-        $scope = $last?->scope ?? ContractScope::query()->where('active', true)->where('position', $employee->position)->orderBy('name')->first();
+        $scope = $last?->scope ?? $this->scopesFor($employee)->first();
 
         return [
             'scope' => $scope?->id,
@@ -116,6 +120,54 @@ class ContractService
     private static function wageKey(WageOrder $order): string
     {
         return $order->region->value.'|'.$order->area;
+    }
+
+    /**
+     * The active scopes of service whose position is the worker's, written loosely as people type it:
+     * "Acting Letter Carrier" is a Letter Carrier, "Sorter/ Encoder" a Sorter/Encoder, "Statistic Staff" a
+     * Statistical Staff, "Maintenance" a Maintenance Staff.
+     *
+     * @return Collection<int, ContractScope>
+     */
+    public function scopesFor(Employee $employee): Collection
+    {
+        $this->activeScopes ??= ContractScope::query()->where('active', true)->orderBy('name')->get();
+
+        $position = self::positionKey((string) $employee->position);
+        $exact = $this->activeScopes->filter(fn (ContractScope $scope): bool => $position !== '' && self::positionKey((string) $scope->position) === $position)->values();
+
+        // A position that names a scope exactly goes there only; loose matches are for the rest.
+        return $exact->isNotEmpty() ? $exact : $this->activeScopes->filter(fn (ContractScope $scope): bool => self::samePosition((string) $employee->position, (string) $scope->position))->values();
+    }
+
+    /**
+     * True when the worker belongs to the scope: their last valid contract used it, or they have no such
+     * contract and their position is the scope's.
+     */
+    public function belongsToScope(Employee $employee, ContractScope $scope): bool
+    {
+        $last = Contract::query()->where('employee_id', $employee->id)->where('status', ContractStatus::Valid->value)->whereNotNull('contract_scope_id')->orderByDesc('term_end')->value('contract_scope_id');
+
+        return $last !== null ? (int) $last === $scope->id : $this->scopesFor($employee)->contains('id', $scope->id);
+    }
+
+    /**
+     * A position as letters only, without "Acting": "Sorter/ Encoder" becomes "sorterencoder".
+     */
+    public static function positionKey(string $position): string
+    {
+        return (string) preg_replace('/[^a-z]/', '', (string) preg_replace('/\bacting\b/i', '', mb_strtolower($position)));
+    }
+
+    public static function samePosition(string $a, string $b): bool
+    {
+        [$a, $b] = [self::positionKey($a), self::positionKey($b)];
+
+        if ($a === '' || $b === '') {
+            return false;
+        }
+
+        return $a === $b || str_starts_with($a, $b) || str_starts_with($b, $a) || levenshtein($a, $b) <= 2;
     }
 
     /**
