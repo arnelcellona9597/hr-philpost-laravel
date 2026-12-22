@@ -2,8 +2,8 @@
     use App\Support\HrDate;
 
     $closed = $semester->isClosed();
-    $filters = array_filter(['q' => $search, 'branch' => $branch, 'status' => $status?->value], fn ($value) => $value !== null && $value !== '');
-    $printFilters = array_filter(['q' => $search, 'branch' => $branch, 'status' => $status?->value ?? 'Valid'], fn ($value) => $value !== null && $value !== '');
+    $filters = array_filter(['q' => $search, 'branch' => $branch, 'scope' => $scopeId, 'status' => $status?->value], fn ($value) => $value !== null && $value !== '');
+    $printFilters = array_filter(['q' => $search, 'branch' => $branch, 'scope' => $scopeId, 'status' => $status?->value ?? 'Valid'], fn ($value) => $value !== null && $value !== '');
 @endphp
 
 <x-layouts.app :title="$semester->label" :heading="'Contracts — '.$semester->label" :back="['href' => route('contracts.semesters.index'), 'label' => 'Semesters']" :description="HrDate::format($semester->term_start).' – '.HrDate::format($semester->term_end).($semester->template ? ' · '.$semester->template->name : '').($semester->wage_order ? ' · '.$semester->wage_order : '')">
@@ -55,6 +55,15 @@
             </select>
         </div>
         @if ($tab === 'contracts')
+            <div>
+                <label class="label" for="scope">Scope of service</label>
+                <select class="input max-w-64" id="scope" name="scope">
+                    <option value="">All scopes</option>
+                    @foreach ($scopes as $option)
+                        <option value="{{ $option->id }}" @selected($option->id === $scopeId)>{{ $option->name }}</option>
+                    @endforeach
+                </select>
+            </div>
             <div>
                 <label class="label" for="status">Status</label>
                 <select class="input" id="status" name="status">

@@ -27,9 +27,24 @@
     @endif
 
     <form method="get" action="{{ route('contracts.create') }}" class="card mb-4 flex flex-wrap items-end gap-3 p-4">
-        @if ($semester)
-            <input type="hidden" name="semester" value="{{ $semester->id }}" />
-        @endif
+        <div class="min-w-60">
+            <label class="label" for="scope-filter">Scope of service</label>
+            <select class="input" id="scope-filter" name="scope">
+                <option value="">All COS workers</option>
+                @foreach ($scopes as $option)
+                    <option value="{{ $option->id }}" @selected($option->id === $scopeFilter?->id)>{{ $option->name }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="min-w-52">
+            <label class="label" for="semester-filter">Semester</label>
+            <select class="input" id="semester-filter" name="semester">
+                <option value="">Other dates (below)</option>
+                @foreach ($openSemesters as $option)
+                    <option value="{{ $option->id }}" @selected($option->id === $semester?->id)>{{ $option->label }}</option>
+                @endforeach
+            </select>
+        </div>
         <div class="min-w-56">
             <label class="label" for="template">Template</label>
             <select class="input" id="template" name="template">
@@ -47,11 +62,11 @@
             <input class="input" id="term_end" name="term_end" type="date" value="{{ $termEnd }}" required />
         </div>
         <button class="btn-secondary"><x-icon name="search" /> Find workers</button>
-        <p class="basis-full text-xs text-muted">Lists active COS workers who have no valid contract overlapping these dates.</p>
+        <p class="basis-full text-xs text-muted">Lists active COS workers who have no valid contract overlapping these dates{{ $scopeFilter ? ', under “'.$scopeFilter->name.'”: their last contract used it, or their position is '.$scopeFilter->position : '' }}. Choosing a semester uses its dates.</p>
     </form>
 
     @if ($rows === [])
-        <div class="card"><x-empty-state :title="$ready ? 'Nobody to list' : 'Choose the term first'" :text="$ready ? 'Everyone active on COS already has a contract in this term.' : 'Enter the start and end of the term and press “Find workers”.'" /></div>
+        <div class="card"><x-empty-state :title="$ready ? 'Nobody to list' : 'Choose the term first'" :text="$ready ? ($scopeFilter ? 'No active COS worker under “'.$scopeFilter->name.'” is without a contract in this term.' : 'Everyone active on COS already has a contract in this term.') : 'Enter the start and end of the term and press “Find workers”.'" /></div>
     @else
         <form method="post" action="{{ route('contracts.store') }}" id="contract-grid" data-dirty-guard>
             @csrf
