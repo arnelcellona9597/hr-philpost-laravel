@@ -53,7 +53,7 @@ class ContractService
         return [
             'scope' => $scope?->id,
             'position' => (string) $employee->position,
-            'office' => $last?->office ?: ($scope?->office ?: (string) $employee->station?->name),
+            'office' => $last?->office ?: ($scope?->office ?: self::workPlaceOf($employee)),
             'place_of_service' => self::supervisor($last?->place_of_service ?: ($scope?->place_of_service ?: (string) ($settings->default_place_of_service ?: self::postOfficeOf($employee)))),
             'address' => (string) $employee->address,
             'term_start' => $termStart ?? '',
@@ -123,14 +123,28 @@ class ContractService
     }
 
     /**
-     * The post office a worker reports to: their station/unit when it is itself a post office (Pigcawayan
-     * Post Office under Midsayap), otherwise their branch.
+     * The post office whose Postmaster supervises the worker: their branch (Cotabato City Post Office for
+     * a worker at Datu Odin Sinsuat Post Office under it).
      */
     public static function postOfficeOf(Employee $employee): string
     {
-        $unit = trim((string) $employee->unit?->name);
+        return trim((string) $employee->station?->name);
+    }
 
-        return preg_match('/post\s*office/i', $unit) ? $unit : trim((string) $employee->station?->name);
+    /**
+     * Where the worker renders their services: their station/division/unit when they have one (Datu Odin
+     * Sinsuat Post Office; a section is named with its branch), otherwise their branch.
+     */
+    public static function workPlaceOf(Employee $employee): string
+    {
+        $unit = trim((string) $employee->unit?->name);
+        $branch = trim((string) $employee->station?->name);
+
+        return match (true) {
+            $unit === '' => $branch,
+            (bool) preg_match('/post\s*office/i', $unit) || $branch === '' || str_contains(mb_strtolower($unit), mb_strtolower($branch)) => $unit,
+            default => "{$unit}, {$branch}",
+        };
     }
 
     /**

@@ -518,7 +518,7 @@ it('offers each worker the minimum wage of their region on the start date, unles
         ->and(Contract::query()->where('employee_id', $paidMore->id)->sole()->wage_order)->toBe('RB XI-24');
 });
 
-it('puts the worker under the Postmaster of their post office', function () {
+it('puts the worker under the Postmaster of their branch, rendering services at their station', function () {
     $tagum = Branch::factory()->create(['name' => 'Tagum City Post Office']);
     $midsayap = Branch::factory()->create(['name' => 'Midsayap Post Office']);
     $pigcawayan = BranchUnit::factory()->create(['branch_id' => $midsayap->id, 'name' => 'Pigcawayan Post Office']);
@@ -528,10 +528,18 @@ it('puts the worker under the Postmaster of their post office', function () {
     $plain = ContractScope::query()->create(['name' => 'Plain Carrier', 'position' => 'Plain Carrier', 'items' => ['Delivers mail.'], 'active' => true]);
 
     expect($service->defaults(cosEmployee(['position' => 'Plain Carrier', 'station_id' => $tagum->id]), $settings)['place_of_service'])->toBe('Postmaster of Tagum City Post Office')
-        ->and($service->defaults(cosEmployee(['position' => 'Plain Carrier', 'station_id' => $midsayap->id, 'unit_id' => $pigcawayan->id]), $settings)['place_of_service'])->toBe('Postmaster of Pigcawayan Post Office')
+        ->and($service->defaults(cosEmployee(['position' => 'Plain Carrier', 'station_id' => $midsayap->id, 'unit_id' => $pigcawayan->id]), $settings)['place_of_service'])->toBe('Postmaster of Midsayap Post Office')
         ->and($service->defaults(cosEmployee(['position' => 'Plain Carrier', 'station_id' => $tagum->id, 'unit_id' => $section->id]), $settings)['place_of_service'])->toBe('Postmaster of Tagum City Post Office')
         ->and(ContractService::supervisor('Chief, HRM Section, Administrative and Finance Division'))->toBe('Chief, HRM Section, Administrative and Finance Division')
         ->and(ContractService::supervisor('Postmaster of Tagum City Post Office'))->toBe('Postmaster of Tagum City Post Office');
+
+    $cotabato = Branch::factory()->create(['name' => 'Cotabato City Post Office']);
+    $dos = BranchUnit::factory()->create(['branch_id' => $cotabato->id, 'name' => 'Datu Odin Sinsuat Post Office']);
+    $atDos = $service->defaults(cosEmployee(['position' => 'Plain Carrier', 'station_id' => $cotabato->id, 'unit_id' => $dos->id]), $settings);
+
+    expect($atDos)->toMatchArray(['place_of_service' => 'Postmaster of Cotabato City Post Office', 'office' => 'Datu Odin Sinsuat Post Office'])
+        ->and($service->defaults(cosEmployee(['position' => 'Plain Carrier', 'station_id' => $tagum->id, 'unit_id' => $section->id]), $settings)['office'])->toBe('Mail Section, Tagum City Post Office')
+        ->and($service->defaults(cosEmployee(['position' => 'Plain Carrier', 'station_id' => $tagum->id]), $settings)['office'])->toBe('Tagum City Post Office');
 
     $employee = cosEmployee(['station_id' => $tagum->id]);
     $contract = app(ContractService::class)->issue($this->hr, $this->template->id, $employee->id, contractRow($employee, ['place_of_service' => 'Tagum City Post Office', 'scope' => $plain->id]), '2026-06-20');
