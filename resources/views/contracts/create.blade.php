@@ -68,7 +68,10 @@
     @if ($rows === [])
         <div class="card"><x-empty-state :title="$ready ? 'Nobody to list' : 'Choose the term first'" :text="$ready ? ($scopeFilter ? 'No active COS worker under “'.$scopeFilter->name.'” is without a contract in this term.' : 'Everyone active on COS already has a contract in this term.') : 'Enter the start and end of the term and press “Find workers”.'" /></div>
     @else
-        <form method="post" action="{{ route('contracts.store') }}" id="contract-grid" data-dirty-guard>
+        <form method="post" action="{{ route('contracts.review.prepare') }}" id="contract-grid" data-dirty-guard>
+            @if ($scopeFilter)
+                <input type="hidden" name="scope_filter" value="{{ $scopeFilter->id }}" />
+            @endif
             @csrf
             <input type="hidden" name="grid" id="grid-input" />
             <input type="hidden" name="template" value="{{ $templateId }}" />
@@ -164,8 +167,8 @@
                     </table>
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line p-4">
-                    <p class="text-xs text-muted"><span id="selected-count">{{ count(array_filter(array_column($rows, 'checked'))) }}</span> of {{ count($rows) }} selected. {{ $tooMany ? 'Only the first '.\App\Services\ContractService::MAX_BULK.' are listed; issue the rest in another round.' : 'All are issued together or none are.' }}</p>
-                    <button class="btn-primary"><x-icon name="check" /> Issue contracts</button>
+                    <p class="text-xs text-muted"><span id="selected-count">{{ count(array_filter(array_column($rows, 'checked'))) }}</span> of {{ count($rows) }} selected. {{ $tooMany ? 'Only the first '.\App\Services\ContractService::MAX_BULK.' are listed; issue the rest in another round.' : 'Nothing is issued yet: next you review and preview every contract, then confirm.' }}</p>
+                    <button class="btn-primary"><x-icon name="eye" /> Review contracts</button>
                 </div>
             </section>
         </form>

@@ -56,7 +56,7 @@ it('issues the ticked workers, then shows them together to preview, print or dow
     $ben = bulkWorker('Bautista', 'Acting Letter Carrier');
     $row = fn (Employee $employee): array => ['selected' => true, 'employee' => $employee->id, 'position' => 'Letter Carrier', 'office' => 'Area Office', 'place_of_service' => 'Area Office', 'address' => 'Sample St.', 'daily_wage' => '540', 'scope' => $this->carriers->id];
 
-    $response = $this->post('/contracts', ['template' => $this->template->id, 'semester' => $this->semester->id, 'issued_date' => '2026-12-22', 'term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'grid' => json_encode([$row($ana), $row($ben)])]);
+    $response = issueThroughReview(['template' => $this->template->id, 'semester' => $this->semester->id, 'issued_date' => '2026-12-22', 'term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'grid' => json_encode([$row($ana), $row($ben)])]);
     $ids = Contract::query()->orderBy('id')->pluck('id')->implode(',');
 
     $response->assertRedirect('/contracts/batch?ids='.urlencode($ids));

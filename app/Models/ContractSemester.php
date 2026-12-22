@@ -58,13 +58,18 @@ class ContractSemester extends Model
     /**
      * The semester a date falls in, created with the usual dates if there is none yet.
      */
-    public static function forDate(string $date): self
+    public static function forDate(string $date, bool $create = true): self
     {
         $day = Carbon::parse($date);
         $semester = $day->month <= 6 ? 1 : 2;
+        $found = self::query()->where('year', $day->year)->where('semester', $semester)->first();
 
-        return self::query()->where('year', $day->year)->where('semester', $semester)->first()
-            ?? self::query()->create(self::defaultsFor($day->year, $semester));
+        if ($found !== null) {
+            return $found;
+        }
+
+        // Not saved when only checking: the semester is created when the contract is issued.
+        return $create ? self::query()->create(self::defaultsFor($day->year, $semester)) : new self(self::defaultsFor($day->year, $semester));
     }
 
     /**
