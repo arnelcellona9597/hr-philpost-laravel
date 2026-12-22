@@ -50,8 +50,10 @@ form.addEventListener('change', (event) => {
     if (!option?.dataset.rate) return
     row.querySelector('[data-field=daily_wage]').value = option.dataset.rate
     row.querySelector('[data-field=wage_order]').value = option.dataset.order ?? ''
+    row.querySelector('[data-field=second_wage]').value = option.dataset.second ?? ''
+    row.querySelector('[data-field=second_wage_from]').value = option.dataset.secondFrom ?? ''
     const source = row.querySelector('[data-wage-source]')
-    source.textContent = 'Regional minimum' + (option.dataset.order ? ' · ' + option.dataset.order : '')
+    source.textContent = 'Regional minimum' + (option.dataset.order ? ' · ' + option.dataset.order : '') + (option.dataset.secondLabel ?? '')
     source.classList.remove('text-danger')
     source.classList.add('text-muted')
   } else if (event.target.matches('[data-field=daily_wage]')) {
@@ -59,6 +61,8 @@ form.addEventListener('change', (event) => {
     if (region.selectedOptions[0]?.dataset.rate !== event.target.value) {
       region.value = ''
       row.querySelector('[data-field=wage_order]').value = ''
+      row.querySelector('[data-field=second_wage]').value = ''
+      row.querySelector('[data-field=second_wage_from]').value = ''
       row.querySelector('[data-wage-source]').textContent = 'Typed'
     }
   }
