@@ -90,6 +90,7 @@
                 <div>
                     <label class="label" for="second_wage">Second daily wage (optional)</label>
                     <input class="input text-right tabular" id="second_wage" name="second_wage" inputmode="decimal" value="{{ old('second_wage') }}" placeholder="from a later date" />
+                    <p class="field-help">For everyone listed. A worker whose region has a later wage order in the term gets it on their own row.</p>
                 </div>
                 <div>
                     <label class="label" for="second_wage_from">Second wage starts</label>
@@ -146,13 +147,15 @@
                                         <select class="input py-1" data-wage-region aria-label="Wage region for {{ $row['employee']->full_name }}">
                                             <option value="">Own rate (type it)</option>
                                             @foreach ($wageRates as $key => $rate)
-                                                <option value="{{ $key }}" data-rate="{{ number_format($rate['centavos'] / 100, 2, '.', '') }}" data-order="{{ $rate['order'] }}" @selected($key === $row['wage_key'])>{{ $rate['label'] }} — ₱{{ number_format($rate['centavos'] / 100, 2) }}</option>
+                                                <option value="{{ $key }}" data-rate="{{ number_format($rate['centavos'] / 100, 2, '.', '') }}" data-order="{{ $rate['order'] }}" data-second="{{ $rate['second_centavos'] ? number_format($rate['second_centavos'] / 100, 2, '.', '') : '' }}" data-second-from="{{ $rate['second_from'] }}" data-second-label="{{ $rate['second_centavos'] ? ' → ₱'.number_format($rate['second_centavos'] / 100, 2).' from '.\App\Support\HrDate::format($rate['second_from']) : '' }}" @selected($key === $row['wage_key'])>{{ $rate['label'] }} — ₱{{ number_format($rate['centavos'] / 100, 2) }}{{ $rate['second_centavos'] ? ' → ₱'.number_format($rate['second_centavos'] / 100, 2) : '' }}</option>
                                             @endforeach
                                         </select>
                                     </td>
                                     <td class="!px-1">
                                         <input class="input py-1 text-right tabular" data-field="daily_wage" inputmode="decimal" value="{{ $row['daily_wage'] }}" aria-label="Daily wage for {{ $row['employee']->full_name }}" />
                                         <input type="hidden" data-field="wage_order" value="{{ $row['wage_order'] }}" />
+                                        <input type="hidden" data-field="second_wage" value="{{ $row['second_wage'] ?? '' }}" />
+                                        <input type="hidden" data-field="second_wage_from" value="{{ $row['second_wage_from'] ?? '' }}" />
                                         <span @class(['mt-0.5 block whitespace-nowrap text-right text-[10px]', 'text-danger' => $row['daily_wage'] === '', 'text-muted' => $row['daily_wage'] !== '']) data-wage-source>{{ $row['wage_source'] }}</span>
                                     </td>
                                 </tr>

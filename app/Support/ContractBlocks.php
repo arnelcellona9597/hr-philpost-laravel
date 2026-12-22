@@ -6,6 +6,7 @@ use App\Enums\Gender;
 use App\Models\ContractScope;
 use App\Models\ContractSetting;
 use App\Models\Employee;
+use App\Services\ContractService;
 use App\Services\PayHistoryService;
 
 /**
@@ -191,7 +192,9 @@ class ContractBlocks
         $text = "{$values['dailyWageWords']} ({$figure($terms['daily_wage_centavos'])})";
 
         if ($hasSecond) {
-            $from = app(PayHistoryService::class)->rateOn($employee, $terms['term_start'])?->effective_on?->toDateString() ?? $terms['term_start'];
+            // Since when the worker has been paid this wage: their pay history entry for it, looking up to a week into the term.
+            $rate = app(PayHistoryService::class)->rateOn($employee, HrDate::addDays($terms['term_start'], ContractService::FIRST_WEEK));
+            $from = $rate !== null && (int) $rate->amount_centavos === (int) $terms['daily_wage_centavos'] ? $rate->effective_on->toDateString() : $terms['term_start'];
             $order = trim((string) $terms['wage_order']) === '' ? 'the new rate' : "the new minimum wage rate as per Wage Order No. {$terms['wage_order']}";
             $text .= ' from '.CertificateBlocks::longDate($from).' to '.CertificateBlocks::longDate(HrDate::addDays($terms['second_wage_from'], -1)).", effective {$values['secondWageFrom']}, {$order} is {$values['secondWageWords']} ({$figure($terms['second_wage_centavos'])})";
         }

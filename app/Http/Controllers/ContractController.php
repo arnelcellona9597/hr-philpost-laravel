@@ -144,7 +144,7 @@ class ContractController extends Controller
             'issuedDate' => old('issued_date', HrDate::today()),
             'settings' => $settings,
             'scopes' => ContractScope::query()->where('active', true)->orderBy('name')->get(),
-            'wageRates' => $this->contracts->wageRates(HrDate::isValid($start) ? $start : HrDate::today()),
+            'wageRates' => $this->contracts->wageRates(HrDate::isValid($start) ? $start : HrDate::today(), HrDate::isValid($end) ? $end : null),
             'ready' => $ready,
             'tooMany' => count($people) > ContractService::MAX_BULK,
             'scopeFilter' => $scopeFilter,
@@ -179,6 +179,8 @@ class ContractController extends Controller
             ...array_intersect_key($row, array_flip(['employee', 'position', 'office', 'place_of_service', 'address', 'daily_wage'])),
             // The wage order of the row's region, when its wage was taken from one; otherwise the shared reference.
             ...(trim((string) ($row['wage_order'] ?? '')) !== '' ? ['wage_order' => $row['wage_order']] : []),
+            // A worker's own second wage (a later tranche of their region's wage order) comes before the shared one.
+            ...(trim((string) ($row['second_wage'] ?? '')) !== '' ? ['second_wage' => $row['second_wage'], 'second_wage_from' => $row['second_wage_from'] ?? ''] : []),
             'scope' => ($row['scope'] ?? '') ?: $request->input('scope'),
         ], array_values(array_filter($grid, fn (mixed $row): bool => is_array($row) && ($row['selected'] ?? false))));
 
