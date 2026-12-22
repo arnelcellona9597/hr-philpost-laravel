@@ -377,6 +377,8 @@ Route::middleware(RequireActiveSession::class)->group(function () {
             Route::get('/new', 'create')->name('create');
             Route::post('/', 'store')->name('store');
             Route::post('/download', 'download')->name('download');
+            Route::get('/batch', 'batch')->name('batch');
+            Route::get('/print', 'printMany')->name('print-many');
             Route::get('/{contract}', 'show')->name('show')->whereNumber('contract');
             Route::get('/{contract}/print', 'print')->name('print')->whereNumber('contract');
             Route::get('/{contract}/pdf', 'pdf')->name('pdf')->whereNumber('contract');

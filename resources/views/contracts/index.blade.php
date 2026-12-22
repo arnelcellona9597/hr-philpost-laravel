@@ -27,6 +27,15 @@
             <input class="input" id="q" name="q" type="search" value="{{ $search }}" placeholder="Number, name, position or office" />
         </div>
         <div>
+            <label for="scope" class="label">Scope of service</label>
+            <select class="input max-w-64" id="scope" name="scope">
+                <option value="">All scopes</option>
+                @foreach ($scopes as $option)
+                    <option value="{{ $option->id }}" @selected($option->id === $scopeId)>{{ $option->name }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div>
             <label for="year" class="label">Year</label>
             <select class="input" id="year" name="year">
                 <option value="">All years</option>
@@ -109,7 +118,8 @@
                 </table>
             </div>
             <div class="flex flex-wrap items-center gap-3 border-t border-line p-4">
-                <span class="text-xs text-muted">Tick up to {{ $maxZip }} contracts, then download them as one ZIP.</span>
+                <span class="text-xs text-muted">Tick up to {{ $maxZip }} contracts, then preview and print them together, or download them as one ZIP.</span>
+                <button class="btn-secondary btn-sm" formaction="{{ route('contracts.print-many') }}" formmethod="get" formtarget="_blank"><x-icon name="printer" class="size-3.5" /> Preview &amp; print ticked</button>
                 <button class="btn-secondary btn-sm" name="format" value="pdf"><x-icon name="download" class="size-3.5" /> PDFs (ZIP)</button>
                 <button class="btn-secondary btn-sm" name="format" value="docx"><x-icon name="download" class="size-3.5" /> Word files (ZIP)</button>
             </div>
