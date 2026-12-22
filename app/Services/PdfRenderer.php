@@ -62,11 +62,12 @@ class PdfRenderer
     /**
      * Contracts in one PDF, each starting on a new page. The names up the left margin are drawn on every
      * page of a contract except its last one (the signature and acknowledgement page), as on the office's
-     * contract; the paper, margins and font are those of the first contract.
+     * contract; the paper, margins and font are those of the first contract. $mark (such as DRAFT) is printed across
+     * every page in place of VOID.
      *
      * @param  Collection<int, Contract>  $contracts
      */
-    public function contracts(Collection $contracts, ?string $title = null): string
+    public function contracts(Collection $contracts, ?string $title = null, ?string $mark = null): string
     {
         $contracts = $contracts->values();
         $first = $contracts->first()->content;
@@ -94,7 +95,8 @@ class PdfRenderer
             'title' => $title ?? $contracts->count().' contracts',
             'body' => implode('<div class="cert-pagebreak"></div>', $bodies),
             'margin' => CertificateBlocks::marginBox($first['margin']),
-            'void' => $single && $contracts->first()->isVoid(),
+            'void' => $single && ($mark !== null || $contracts->first()->isVoid()),
+            'mark' => $mark ?? 'VOID',
             'compact' => $font['points'] === 11,
             'carlito' => str_starts_with($font['pdf'], 'Carlito'),
         ])->setOption(['isFontSubsettingEnabled' => true])->setPaper([0, 0, $paper[0], $paper[1]]);
@@ -115,7 +117,7 @@ class PdfRenderer
 
         $family = mb_strtolower(trim(explode(',', $font['pdf'])[0], " '\""));
 
-        $dompdf->getCanvas()->page_script(function (int $page, int $count, $canvas, $fontMetrics) use ($ends, $sides, $family, $single, $paper): void {
+        $dompdf->getCanvas()->page_script(function (int $page, int $count, $canvas, $fontMetrics) use ($ends, $sides, $family, $single, $paper, $mark): void {
             $owner = 0;
 
             while (isset($ends[$owner]) && $ends[$owner] < $page && isset($sides[$owner + 1])) {
@@ -126,9 +128,9 @@ class PdfRenderer
                 $this->drawSideNames($canvas, $fontMetrics, $sides[$owner]['signers'], $family);
             }
 
-            if (! $single && $sides[$owner]['void']) {
+            if (! $single && ($mark !== null || $sides[$owner]['void'])) {
                 $canvas->set_opacity(0.18);
-                $canvas->text($paper[0] * 0.18, $paper[1] * 0.62, 'VOID', $fontMetrics->getFont('dejavu serif', 'bold'), 140, [0.784, 0.063, 0.18], 0, 0, 35);
+                $canvas->text($paper[0] * 0.18, $paper[1] * 0.62, $mark ?? 'VOID', $fontMetrics->getFont('dejavu serif', 'bold'), $mark !== null ? 110 : 140, [0.784, 0.063, 0.18], 0, 0, 35);
                 $canvas->set_opacity(1);
             }
         });

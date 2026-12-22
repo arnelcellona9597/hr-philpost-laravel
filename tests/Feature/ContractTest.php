@@ -175,16 +175,16 @@ it('issues from the page, one contract or a group', function () {
     $grid = array_map(fn (Employee $employee): array => ['selected' => true, ...contractRow($employee)], $people);
     $grid[] = ['selected' => false, ...contractRow(cosEmployee())];
 
-    $this->post('/contracts', ['template' => $this->template->id, 'issued_date' => '2026-06-20', 'term_start' => '2026-07-01', 'term_end' => '2026-12-31', 'grid' => json_encode($grid)])
+    issueThroughReview(['template' => $this->template->id, 'issued_date' => '2026-06-20', 'term_start' => '2026-07-01', 'term_end' => '2026-12-31', 'grid' => json_encode($grid)])
         ->assertRedirect('/contracts/batch?ids='.urlencode('1,2'));
 
     expect(Contract::query()->count())->toBe(2);
 
     $solo = cosEmployee();
-    $this->post('/contracts', ['template' => $this->template->id, 'issued_date' => '2026-06-20', 'term_start' => '2026-07-01', 'term_end' => '2026-12-31', 'grid' => json_encode([['selected' => true, ...contractRow($solo)]])])
+    issueThroughReview(['template' => $this->template->id, 'issued_date' => '2026-06-20', 'term_start' => '2026-07-01', 'term_end' => '2026-12-31', 'grid' => json_encode([['selected' => true, ...contractRow($solo)]])])
         ->assertRedirect('/contracts/'.Contract::query()->latest('id')->value('id'));
 
-    $this->post('/contracts', ['template' => $this->template->id, 'term_start' => '2026-07-01', 'term_end' => '2026-12-31', 'grid' => json_encode([])])->assertSessionHasErrors('form');
+    issueThroughReview(['template' => $this->template->id, 'term_start' => '2026-07-01', 'term_end' => '2026-12-31', 'grid' => json_encode([])])->assertSessionHasErrors('form');
 });
 
 it('lists only active COS workers without an overlapping contract', function () {
@@ -394,7 +394,7 @@ it('refuses a contract with no scope, and uses the shared one for rows without t
         ->toThrow(UserFacingException::class, 'needs a scope of service');
 
     $scope = ContractScope::query()->where('key', 'driver-courier')->sole();
-    $this->post('/contracts', ['template' => $this->template->id, 'issued_date' => '2026-06-20', 'term_start' => '2026-07-01', 'term_end' => '2026-12-31', 'scope' => $scope->id, 'grid' => json_encode([['selected' => true, ...contractRow($employee, ['scope' => ''])]])])->assertSessionHasNoErrors();
+    issueThroughReview(['template' => $this->template->id, 'issued_date' => '2026-06-20', 'term_start' => '2026-07-01', 'term_end' => '2026-12-31', 'scope' => $scope->id, 'grid' => json_encode([['selected' => true, ...contractRow($employee, ['scope' => ''])]])])->assertSessionHasNoErrors();
 
     expect(Contract::query()->sole()->contract_scope_id)->toBe($scope->id);
 });
@@ -509,7 +509,7 @@ it('offers each worker the minimum wage of their region on the start date, unles
     $this->get('/contracts/new?term_start=2027-01-01&term_end=2027-06-30')->assertOk()
         ->assertSee('Wage region')->assertSee('BARMM · Cotabato City — ₱461.00')->assertSee('Regional minimum · XII-26 (2nd tranche)');
 
-    $this->post('/contracts', ['template' => $this->template->id, 'issued_date' => '2026-12-17', 'term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'wage_order' => 'RB XI-24', 'grid' => json_encode([
+    issueThroughReview(['template' => $this->template->id, 'issued_date' => '2026-12-17', 'term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'wage_order' => 'RB XI-24', 'grid' => json_encode([
         ['selected' => true, ...contractRow($new, ['term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'daily_wage' => '501.00', 'wage_order' => 'XII-26 (2nd tranche)'])],
         ['selected' => true, ...contractRow($paidMore, ['term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'daily_wage' => '520.00', 'wage_order' => ''])],
     ])])->assertRedirect();
@@ -564,7 +564,7 @@ it('counts a wage order from the first week of the term, and a later tranche as 
     ])
         ->and($service->wageRates('2027-01-01', '2027-06-30')['Region XIII|'])->toMatchArray(['centavos' => 49_800, 'second_centavos' => 51_800, 'second_from' => '2027-05-01']);
 
-    $this->post('/contracts', ['template' => $this->template->id, 'issued_date' => '2026-12-22', 'term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'grid' => json_encode([
+    issueThroughReview(['template' => $this->template->id, 'issued_date' => '2026-12-22', 'term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'grid' => json_encode([
         ['selected' => true, ...contractRow($worker, ['term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'daily_wage' => '498.00', 'wage_order' => 'RXIII-21', 'second_wage' => '518.00', 'second_wage_from' => '2027-05-01'])],
     ])])->assertRedirect();
 
