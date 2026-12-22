@@ -133,7 +133,11 @@ class ContractService
     {
         $this->activeScopes ??= ContractScope::query()->where('active', true)->orderBy('name')->get();
 
-        return $this->activeScopes->filter(fn (ContractScope $scope): bool => self::samePosition((string) $employee->position, (string) $scope->position))->values();
+        $position = self::positionKey((string) $employee->position);
+        $exact = $this->activeScopes->filter(fn (ContractScope $scope): bool => $position !== '' && self::positionKey((string) $scope->position) === $position)->values();
+
+        // A position that names a scope exactly goes there only; loose matches are for the rest.
+        return $exact->isNotEmpty() ? $exact : $this->activeScopes->filter(fn (ContractScope $scope): bool => self::samePosition((string) $employee->position, (string) $scope->position))->values();
     }
 
     /**
@@ -144,13 +148,20 @@ class ContractService
     {
         $last = Contract::query()->where('employee_id', $employee->id)->where('status', ContractStatus::Valid->value)->whereNotNull('contract_scope_id')->orderByDesc('term_end')->value('contract_scope_id');
 
-        return $last !== null ? (int) $last === $scope->id : self::samePosition((string) $employee->position, (string) $scope->position);
+        return $last !== null ? (int) $last === $scope->id : $this->scopesFor($employee)->contains('id', $scope->id);
+    }
+
+    /**
+     * A position as letters only, without "Acting": "Sorter/ Encoder" becomes "sorterencoder".
+     */
+    public static function positionKey(string $position): string
+    {
+        return (string) preg_replace('/[^a-z]/', '', (string) preg_replace('/\bacting\b/i', '', mb_strtolower($position)));
     }
 
     public static function samePosition(string $a, string $b): bool
     {
-        $key = fn (string $text): string => preg_replace('/[^a-z]/', '', preg_replace('/\bacting\b/i', '', mb_strtolower($text)));
-        [$a, $b] = [$key($a), $key($b)];
+        [$a, $b] = [self::positionKey($a), self::positionKey($b)];
 
         if ($a === '' || $b === '') {
             return false;

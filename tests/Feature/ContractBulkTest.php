@@ -73,3 +73,13 @@ it('issues the ticked workers, then shows them together to preview, print or dow
 it('refuses to print nothing, or too many at once', function () {
     $this->get('/contracts/print?ids=')->assertRedirect('/contracts');
 });
+
+it('puts a worker under the scope that names their position exactly, before any loose match', function () {
+    $sorter = bulkWorker('Sorter', 'Sorter/ Encoder');
+    $dispatcher = bulkWorker('Dispatcher', 'Sorter/Encoder/Dispatcher');
+    $service = app(ContractService::class);
+    $names = fn (Employee $employee): array => $service->scopesFor($employee)->pluck('name')->all();
+
+    expect($names($sorter))->toBe(['Sorter/Encoder – Mail Distribution Center', 'Sorter/Encoder – Post Office'])
+        ->and($names($dispatcher))->toBe(['Sorter/Encoder/Dispatcher – Mail Distribution Center']);
+});
