@@ -33,6 +33,8 @@ function semesterRow(Employee $employee, array $overrides = []): array
         'employee' => $employee->id,
         'position' => 'Mail Handler',
         'office' => 'Sample Area Office',
+        'place_of_service' => 'Postmaster of Sample Post Office',
+        'address' => 'Sample City',
         'term_start' => '2027-01-01',
         'term_end' => '2027-06-30',
         'daily_wage' => '540',
@@ -74,7 +76,7 @@ it('lists who is not yet contracted and issues them into the semester', function
     $this->get("/contracts/semesters/{$semester->id}?tab=missing")->assertOk()->assertSee('Abad, Ana')->assertSee('Bautista, Ben')->assertDontSee('Regular, Rey');
     $this->get("/contracts/new?semester={$semester->id}")->assertOk()->assertSee('Issuing for')->assertSee('1st Semester 2027')->assertSee('RB XI-26')->assertSee('Abad, Ana');
 
-    $this->post('/contracts', ['template' => $this->template->id, 'semester' => $semester->id, 'issued_date' => '2026-12-17', 'term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'grid' => json_encode([['selected' => true, ...semesterRow($ana)]])])
+    issueThroughReview(['template' => $this->template->id, 'semester' => $semester->id, 'issued_date' => '2026-12-17', 'term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'grid' => json_encode([['selected' => true, ...semesterRow($ana)]])])
         ->assertRedirect();
 
     expect(Contract::query()->sole()->semester_id)->toBe($semester->id);

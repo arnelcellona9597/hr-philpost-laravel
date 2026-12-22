@@ -309,65 +309,27 @@ class ContractService
      */
     public function issueMany(User $user, ?int $templateId, array $rows, ?string $issuedDate, ?ContractSemester $semester = null): array
     {
-        $template = $templateId ? ContractTemplate::query()->find($templateId) : null;
-
-        if ($template === null) {
-            throw new UserFacingException('Choose a contract template.');
-        }
-
-        if (! $template->active) {
-            throw new UserFacingException('This contract template is inactive. Activate it or choose another one.');
-        }
-
-        $issuedDate = $issuedDate ?: HrDate::today();
-
-        if (! HrDate::isValid($issuedDate)) {
-            throw new UserFacingException('Enter a valid date issued.');
-        }
-
-        if ($rows === []) {
-            throw new UserFacingException('Choose at least one person.');
-        }
-
-        if (count($rows) > self::MAX_BULK) {
-            throw new UserFacingException('Issue at most '.self::MAX_BULK.' contracts at a time.');
-        }
-
-        // Layout errors surface before a number is claimed.
-        $blocks = CertificateBlocks::sanitize($template->blocks, ContractBlocks::fields());
-        $needsScope = str_contains((string) json_encode($blocks), '{{scopeOfService}}');
-
+        [$template, $issuedDate, $needsScope] = $this->batch($templateId, $rows, $issuedDate, $semester);
         $settings = ContractSetting::current();
 
-        if ($semester?->isClosed()) {
-            throw new UserFacingException("{$semester->label} is closed. Reopen it to issue contracts.");
-        }
-
         return DB::transaction(function () use ($user, $template, $rows, $issuedDate, $settings, $needsScope, $semester): array {
-            $employees = Employee::query()->with('station')->whereIn('id', array_filter(array_map(fn (array $row): int => (int) ($row['employee'] ?? 0), $rows)))->lockForUpdate()->get()->keyBy('id');
+            $employees = Employee::query()->with(['station', 'unit'])->whereIn('id', array_filter(array_map(fn (array $row): int => (int) ($row['employee'] ?? 0), $rows)))->lockForUpdate()->get()->keyBy('id');
             $prepared = [];
             $errors = [];
 
             foreach (array_values($rows) as $index => $row) {
-                $employee = $employees->get((int) ($row['employee'] ?? 0));
-                $name = $employee?->full_name ?? 'Row '.($index + 1);
+                $check = $this->checkRow($employees->get((int) ($row['employee'] ?? 0)), $row, $settings, $needsScope, $semester, $prepared, true, false);
+                $name = $check['employee']?->full_name ?? 'Row '.($index + 1);
 
-                try {
-                    if ($employee === null) {
-                        throw new InvalidArgumentException('is not an employee.');
+                if ($check['errors'] !== []) {
+                    foreach ($check['errors'] as $message) {
+                        $errors[] = "{$name}: {$message}";
                     }
 
-                    $terms = $this->terms($row, $settings);
-
-                    if ($needsScope && $terms['contract_scope_id'] === null) {
-                        throw new InvalidArgumentException('needs a scope of service.');
-                    }
-
-                    $this->assertNoOverlap($employee, $terms, $prepared);
-                    $prepared[] = [$employee, $terms, $this->semesterFor($semester, $terms)];
-                } catch (InvalidArgumentException $exception) {
-                    $errors[] = "{$name}: {$exception->getMessage()}";
+                    continue;
                 }
+
+                $prepared[] = [$check['employee'], $check['terms'], $check['semester']];
             }
 
             if ($errors !== []) {
@@ -395,6 +357,208 @@ class ContractService
 
             return $contracts;
         });
+    }
+
+    /**
+     * Check a batch before anything is issued: every row with the same checks issuing runs, plus warnings
+     * for what looks wrong but may be intended. Nothing is saved and no number is taken.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array{index: int, employee: Employee|null, terms: array<string, mixed>|null, semester: ContractSemester|null, errors: list<string>, warnings: list<string>, contract: Contract|null}>
+     *
+     * @throws UserFacingException for a problem with the whole batch (template, date issued, semester)
+     */
+    public function review(?int $templateId, array $rows, ?string $issuedDate, ?ContractSemester $semester = null): array
+    {
+        [$template, $issuedDate, $needsScope] = $this->batch($templateId, $rows, $issuedDate, $semester);
+        $settings = ContractSetting::current();
+        $employees = Employee::query()->with(['station', 'unit'])->whereIn('id', array_filter(array_map(fn (array $row): int => (int) ($row['employee'] ?? 0), $rows)))->get()->keyBy('id');
+        $prepared = [];
+        $results = [];
+
+        foreach (array_values($rows) as $index => $row) {
+            $check = $this->checkRow($employees->get((int) ($row['employee'] ?? 0)), $row, $settings, $needsScope, $semester, $prepared, false, true);
+
+            if ($check['errors'] === []) {
+                $prepared[] = [$check['employee'], $check['terms'], $check['semester']];
+            }
+
+            // An unsaved contract, as it would be issued, for the preview.
+            $preview = null;
+
+            if ($check['terms'] !== null && $check['employee'] !== null) {
+                $preview = new Contract(['template_id' => $template->id, 'employee_id' => $check['employee']->id]);
+                $preview->forceFill([
+                    ...$check['terms'],
+                    'control_number' => 'DRAFT',
+                    'template_name' => $template->name,
+                    'employee_name' => ContractBlocks::values($check['employee'], $check['terms'], $settings, $issuedDate, null, '')['fullName'],
+                    'content' => $this->compose($template, $check['employee'], $check['terms'], $issuedDate, null),
+                    'status' => ContractStatus::Valid,
+                ]);
+            }
+
+            $results[] = ['index' => $index, ...$check, 'contract' => $preview];
+        }
+
+        return $results;
+    }
+
+    /**
+     * The checks that apply to a whole batch.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return array{0: ContractTemplate, 1: string, 2: bool} template, date issued, whether the template needs a scope
+     *
+     * @throws UserFacingException
+     */
+    private function batch(?int $templateId, array $rows, ?string $issuedDate, ?ContractSemester $semester): array
+    {
+        $template = $templateId ? ContractTemplate::query()->find($templateId) : null;
+
+        if ($template === null) {
+            throw new UserFacingException('Choose a contract template.');
+        }
+
+        if (! $template->active) {
+            throw new UserFacingException('This contract template is inactive. Activate it or choose another one.');
+        }
+
+        $issuedDate = $issuedDate ?: HrDate::today();
+
+        if (! HrDate::isValid($issuedDate)) {
+            throw new UserFacingException('Enter a valid date issued.');
+        }
+
+        if ($rows === []) {
+            throw new UserFacingException('Choose at least one person.');
+        }
+
+        if (count($rows) > self::MAX_BULK) {
+            throw new UserFacingException('Issue at most '.self::MAX_BULK.' contracts at a time.');
+        }
+
+        if ($semester?->isClosed()) {
+            throw new UserFacingException("{$semester->label} is closed. Reopen it to issue contracts.");
+        }
+
+        // Layout errors surface before a number is claimed.
+        $blocks = CertificateBlocks::sanitize($template->blocks, ContractBlocks::fields());
+
+        return [$template, $issuedDate, str_contains((string) json_encode($blocks), '{{scopeOfService}}')];
+    }
+
+    /**
+     * One row's errors (it cannot be issued) and warnings (it can, but check it). $create saves a missing semester;
+     * $strict also refuses a blank address, office or supervisor.
+     *
+     * @param  array<string, mixed>  $row
+     * @param  list<array{0: Employee, 1: array<string, mixed>, 2: ContractSemester}>  $prepared
+     * @return array{employee: Employee|null, terms: array<string, mixed>|null, semester: ContractSemester|null, errors: list<string>, warnings: list<string>}
+     */
+    private function checkRow(?Employee $employee, array $row, ContractSetting $settings, bool $needsScope, ?ContractSemester $semester, array $prepared, bool $create, bool $strict): array
+    {
+        $result = ['employee' => $employee, 'terms' => null, 'semester' => null, 'errors' => [], 'warnings' => []];
+
+        if ($employee === null) {
+            $result['errors'][] = 'is not an employee.';
+
+            return $result;
+        }
+
+        try {
+            $terms = $this->terms($row, $settings);
+        } catch (InvalidArgumentException $exception) {
+            $result['errors'][] = $exception->getMessage();
+
+            return $result;
+        }
+
+        $result['terms'] = $terms;
+        $missing = array_keys(array_filter(['an address' => $terms['address'], 'an office (where services are rendered)' => $terms['office'], 'a supervisor (place of service)' => $terms['place_of_service']], fn (string $value): bool => trim($value) === ''));
+
+        // The review insists on what a printed contract needs; issuing directly (tests, one-off calls) does not.
+        foreach ($strict ? $missing : [] as $what) {
+            $result['errors'][] = "needs {$what}.";
+        }
+
+        if ($needsScope && $terms['contract_scope_id'] === null) {
+            $result['errors'][] = 'needs a scope of service.';
+        }
+
+        if ($employee->employment_status !== EmploymentStatus::Active) {
+            $result['errors'][] = 'is not active (status: '.$employee->employment_status?->value.').';
+        }
+
+        try {
+            $this->assertNoOverlap($employee, $terms, $prepared);
+        } catch (InvalidArgumentException $exception) {
+            $result['errors'][] = $exception->getMessage();
+        }
+
+        try {
+            $result['semester'] = $this->semesterFor($semester, $terms, $create);
+        } catch (InvalidArgumentException $exception) {
+            $result['errors'][] = $exception->getMessage();
+        }
+
+        $result['warnings'] = $this->warnings($employee, $terms);
+
+        return $result;
+    }
+
+    /**
+     * What looks wrong but may be intended: a wage below or different from the regional minimum, a missing
+     * wage order, an unusual term, a placeholder employee ID.
+     *
+     * @param  array<string, mixed>  $terms
+     * @return list<string>
+     */
+    private function warnings(Employee $employee, array $terms): array
+    {
+        $warnings = [];
+        $pay = app(PayHistoryService::class);
+        $minimum = $pay->minimumFor($pay->regionOf($employee), HrDate::addDays($terms['term_start'], self::FIRST_WEEK), $pay->wageAreaOf($employee));
+        $money = fn (int $centavos): string => '₱'.number_format($centavos / 100, 2);
+
+        if ($employee->classification !== Classification::Cos) {
+            $warnings[] = 'is not classified as COS ('.$employee->classification?->value.').';
+        }
+
+        if ($minimum === null) {
+            $warnings[] = 'has no regional minimum wage on file to check the wage against.';
+        } elseif ($terms['daily_wage_centavos'] < $minimum->daily_rate_centavos) {
+            $warnings[] = 'daily wage '.$money($terms['daily_wage_centavos']).' is below the regional minimum of '.$money($minimum->daily_rate_centavos).'.';
+        }
+
+        if ($terms['second_wage_centavos'] !== null && $terms['second_wage_from'] !== null && ($terms['second_wage_from'] <= $terms['term_start'] || $terms['second_wage_from'] > $terms['term_end'])) {
+            $warnings[] = 'second wage starts outside the term.';
+        }
+
+        if ($terms['second_wage_centavos'] !== null && $terms['second_wage_centavos'] <= $terms['daily_wage_centavos']) {
+            $warnings[] = 'second wage is not higher than the first.';
+        }
+
+        if (trim((string) $terms['wage_order']) === '' && $terms['second_wage_centavos'] !== null) {
+            $warnings[] = 'has a second wage but no wage order number.';
+        }
+
+        $span = HrDate::diff($terms['term_start'], HrDate::addDays($terms['term_end'], 1));
+        $months = $span ? $span['years'] * 12 + $span['months'] : 0;
+
+        if ($months < 1 || $months > 6 || ($months === 6 && $span['days'] > 0)) {
+            $warnings[] = 'term is '.($months < 1 ? 'shorter than a month' : 'longer than six months').'.';
+        }
+
+        if ($employee->date_hired !== null && $terms['term_start'] < $employee->date_hired->toDateString()) {
+            $warnings[] = 'term starts before the date hired ('.HrDate::format($employee->date_hired).').';
+        }
+
+        if (preg_match('/^(TEMP-|0+(-0+)?\d{0,3}$)/', (string) $employee->employee_id)) {
+            $warnings[] = 'has a temporary employee ID ('.$employee->employee_id.').';
+        }
+
+        return $warnings;
     }
 
     /**
@@ -497,7 +661,7 @@ class ContractService
      *
      * @throws InvalidArgumentException when it doesn't fit the chosen semester, or its semester is closed
      */
-    private function semesterFor(?ContractSemester $semester, array $terms): ContractSemester
+    private function semesterFor(?ContractSemester $semester, array $terms, bool $create = true): ContractSemester
     {
         if ($semester !== null) {
             if (! $semester->covers($terms['term_start'], $terms['term_end'])) {
@@ -507,7 +671,7 @@ class ContractService
             return $semester;
         }
 
-        $home = ContractSemester::forDate($terms['term_start']);
+        $home = ContractSemester::forDate($terms['term_start'], $create);
 
         if ($home->isClosed()) {
             throw new InvalidArgumentException("starts in {$home->label}, which is closed. Reopen it first.");

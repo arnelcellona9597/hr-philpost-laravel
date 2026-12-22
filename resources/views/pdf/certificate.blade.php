@@ -63,7 +63,7 @@
     </head>
     <body>
         @if ($void)
-            <div class="cert-void">VOID</div>
+            <div class="cert-void" @if (strlen($mark ?? 'VOID') > 4) style="font-size: 110pt" @endif>{{ $mark ?? 'VOID' }}</div>
         @endif
         {!! $body !!}
     </body>

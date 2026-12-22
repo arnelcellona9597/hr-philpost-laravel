@@ -378,6 +378,11 @@ Route::middleware(RequireActiveSession::class)->group(function () {
             Route::post('/', 'store')->name('store');
             Route::post('/download', 'download')->name('download');
             Route::get('/batch', 'batch')->name('batch');
+            Route::post('/review', 'prepareReview')->name('review.prepare');
+            Route::get('/review/{token}', 'review')->name('review');
+            Route::get('/review/{token}/edit', 'editReview')->name('review.edit');
+            Route::get('/review/{token}/preview', 'previewReview')->name('review.preview');
+            Route::post('/review/{token}/remove', 'removeFromReview')->name('review.remove');
             Route::get('/print', 'printMany')->name('print-many');
             Route::get('/{contract}', 'show')->name('show')->whereNumber('contract');
             Route::get('/{contract}/print', 'print')->name('print')->whereNumber('contract');
