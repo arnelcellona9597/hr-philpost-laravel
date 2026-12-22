@@ -54,7 +54,7 @@ class ContractService
             'scope' => $scope?->id,
             'position' => (string) $employee->position,
             'office' => $last?->office ?: ($scope?->office ?: (string) $employee->station?->name),
-            'place_of_service' => $last?->place_of_service ?: ($scope?->place_of_service ?: (string) ($settings->default_place_of_service ?: $employee->station?->name)),
+            'place_of_service' => self::supervisor($last?->place_of_service ?: ($scope?->place_of_service ?: (string) ($settings->default_place_of_service ?: self::postOfficeOf($employee)))),
             'address' => (string) $employee->address,
             'term_start' => $termStart ?? '',
             'term_end' => $termEnd ?? '',
@@ -120,6 +120,31 @@ class ContractService
     private static function wageKey(WageOrder $order): string
     {
         return $order->region->value.'|'.$order->area;
+    }
+
+    /**
+     * The post office a worker reports to: their station/unit when it is itself a post office (Pigcawayan
+     * Post Office under Midsayap), otherwise their branch.
+     */
+    public static function postOfficeOf(Employee $employee): string
+    {
+        $unit = trim((string) $employee->unit?->name);
+
+        return preg_match('/post\s*office/i', $unit) ? $unit : trim((string) $employee->station?->name);
+    }
+
+    /**
+     * Who supervises the worker, as the contract's place-of-service clause names them: a post office alone
+     * becomes its Postmaster ("Tagum City Post Office" → "Postmaster of Tagum City Post Office"); a named
+     * official or section is kept as typed.
+     */
+    public static function supervisor(string $text): string
+    {
+        $text = trim($text);
+
+        return $text !== '' && preg_match('/post\s*office/i', $text) && ! preg_match('/\b(postmaster|chief|head|director|manager|supervisor|officer)\b/i', $text)
+            ? 'Postmaster of '.$text
+            : $text;
     }
 
     /**
@@ -405,7 +430,7 @@ class ContractService
         return [
             'position' => $text('position', 120),
             'office' => $text('office', 160),
-            'place_of_service' => $text('place_of_service', 160) ?: (string) $settings->default_place_of_service,
+            'place_of_service' => mb_substr(self::supervisor($text('place_of_service', 160) ?: (string) $settings->default_place_of_service), 0, 160),
             'address' => $text('address', 255),
             'term_start' => $start,
             'term_end' => $end,
