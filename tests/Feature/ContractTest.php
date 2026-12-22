@@ -547,3 +547,30 @@ it('puts the worker under the Postmaster of their branch, rendering services at 
     expect($contract->place_of_service)->toBe('Postmaster of Tagum City Post Office')
         ->and(json_encode($contract->content['blocks']))->toContain('under the direct control and supervision of the **Postmaster of Tagum City Post Office**');
 });
+
+it('counts a wage order from the first week of the term, and a later tranche as the second wage', function () {
+    $tandag = Branch::factory()->create(['name' => 'Tandag City Post Office', 'region' => Region::RegionXiii]);
+    WageOrder::factory()->create(['region' => Region::RegionXiii, 'order_number' => null, 'daily_rate_centavos' => 47_500, 'effective_on' => '2026-05-01']);
+    WageOrder::factory()->create(['region' => Region::RegionXiii, 'order_number' => 'RXIII-21', 'daily_rate_centavos' => 49_800, 'effective_on' => '2027-01-04']);
+    WageOrder::factory()->create(['region' => Region::RegionXiii, 'order_number' => 'RXIII-21', 'daily_rate_centavos' => 51_800, 'effective_on' => '2027-05-01']);
+    $worker = cosEmployee(['region' => null, 'station_id' => $tandag->id]);
+    PayChange::factory()->create(['employee_id' => $worker->id, 'effective_on' => '2026-05-01', 'amount_centavos' => 47_500]);
+    PayChange::factory()->create(['employee_id' => $worker->id, 'effective_on' => '2027-01-04', 'amount_centavos' => 49_800]);
+    $service = app(ContractService::class);
+
+    expect($service->defaults($worker, ContractSetting::current(), '2027-01-01', '2027-06-30'))->toMatchArray([
+        'daily_wage' => '498.00', 'second_wage' => '518.00', 'second_wage_from' => '2027-05-01', 'wage_order' => 'RXIII-21',
+        'wage_source' => 'Regional minimum · RXIII-21 → ₱518.00 from May 1, 2027',
+    ])
+        ->and($service->wageRates('2027-01-01', '2027-06-30')['Region XIII|'])->toMatchArray(['centavos' => 49_800, 'second_centavos' => 51_800, 'second_from' => '2027-05-01']);
+
+    $this->post('/contracts', ['template' => $this->template->id, 'issued_date' => '2026-12-22', 'term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'grid' => json_encode([
+        ['selected' => true, ...contractRow($worker, ['term_start' => '2027-01-01', 'term_end' => '2027-06-30', 'daily_wage' => '498.00', 'wage_order' => 'RXIII-21', 'second_wage' => '518.00', 'second_wage_from' => '2027-05-01'])],
+    ])])->assertRedirect();
+
+    $contract = Contract::query()->sole();
+
+    expect($contract)->toMatchArray(['daily_wage_centavos' => 49_800, 'second_wage_centavos' => 51_800, 'wage_order' => 'RXIII-21'])
+        ->and($contract->second_wage_from->toDateString())->toBe('2027-05-01')
+        ->and(json_encode($contract->content['blocks'], JSON_UNESCAPED_UNICODE))->toContain('(₱ 498.00) from January 4, 2027 to April 30, 2027, effective May 1, 2027, the new minimum wage rate as per Wage Order No. RXIII-21 is Five Hundred Eighteen Pesos (₱ 518.00)');
+});

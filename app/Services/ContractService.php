@@ -35,6 +35,9 @@ class ContractService
 {
     public const MAX_BULK = 300;
 
+    /** Days into a term within which a new wage order still counts from the term's first day. */
+    public const FIRST_WEEK = 7;
+
     /** @var Collection<int, ContractScope>|null */
     private ?Collection $activeScopes = null;
 
@@ -58,7 +61,7 @@ class ContractService
             'address' => (string) $employee->address,
             'term_start' => $termStart ?? '',
             'term_end' => $termEnd ?? '',
-            ...$this->wage($employee, $last, $termStart ?: HrDate::today()),
+            ...$this->wage($employee, $last, $termStart ?: HrDate::today(), $termEnd ?: null),
         ];
     }
 
@@ -67,24 +70,30 @@ class ContractService
      * area, such as Cotabato City) in force on that date, unless their pay history or last contract pays
      * more. Also says where it came from and which wage order applies.
      *
-     * @return array{daily_wage: string, wage_key: string, wage_order: string, wage_source: string}
+     * @return array{daily_wage: string, second_wage: string, second_wage_from: string, wage_key: string, wage_order: string, wage_source: string}
      */
-    public function wage(Employee $employee, ?Contract $last, string $date): array
+    public function wage(Employee $employee, ?Contract $last, string $date, ?string $end = null): array
     {
         $pay = app(PayHistoryService::class);
         $region = $pay->regionOf($employee);
-        $minimum = $pay->minimumFor($region, $date, $pay->wageAreaOf($employee));
-        $rate = $pay->rateOn($employee, $date);
+        // A wage order that takes effect in the term's first week counts from the start of the term.
+        $settled = HrDate::addDays($date, self::FIRST_WEEK);
+        $minimum = $pay->minimumFor($region, $settled, $pay->wageAreaOf($employee));
+        $rate = $pay->rateOn($employee, $settled);
         $own = $rate?->rate_type === RateType::Daily ? (int) $rate->amount_centavos : $last?->daily_wage_centavos;
         $regional = $minimum !== null && ($own === null || $minimum->daily_rate_centavos >= $own);
         $centavos = $regional ? $minimum->daily_rate_centavos : $own;
+        // A later wage order within the term (such as a second tranche) becomes the contract's second wage.
+        $next = $regional && $end !== null ? self::nextOrder($minimum, $settled, $end) : null;
 
         return [
             'daily_wage' => $centavos === null ? '' : number_format($centavos / 100, 2, '.', ''),
+            'second_wage' => $next ? number_format($next->daily_rate_centavos / 100, 2, '.', '') : '',
+            'second_wage_from' => $next ? $next->effective_on->toDateString() : '',
             'wage_key' => $minimum ? self::wageKey($minimum) : ($region ? $region->value.'|' : ''),
-            'wage_order' => $regional ? (string) $minimum->order_number : '',
+            'wage_order' => $regional ? (string) ($next?->order_number ?: $minimum->order_number) : '',
             'wage_source' => match (true) {
-                $regional => 'Regional minimum'.($minimum->order_number ? ' · '.$minimum->order_number : ''),
+                $regional => 'Regional minimum'.($minimum->order_number ? ' · '.$minimum->order_number : '').($next ? ' → ₱'.number_format($next->daily_rate_centavos / 100, 2).' from '.HrDate::format($next->effective_on) : ''),
                 $own !== null => $rate ? 'Pay history (above the minimum)' : 'Last contract',
                 default => $region ? "No wage order for {$region->value} yet" : 'No region on file',
             },
@@ -92,23 +101,47 @@ class ContractService
     }
 
     /**
+     * The next wage order for the same region and area, after $after and no later than $end.
+     */
+    private static function nextOrder(WageOrder $current, string $after, string $end): ?WageOrder
+    {
+        return WageOrder::query()
+            ->where('region', $current->region->value)
+            ->where('area', (string) $current->area)
+            ->where('effective_on', '>', $after)
+            ->where('effective_on', '<=', $end)
+            ->where('daily_rate_centavos', '>', $current->daily_rate_centavos)
+            ->orderBy('effective_on')
+            ->orderByDesc('daily_rate_centavos')
+            ->first();
+    }
+
+    /**
      * The minimum daily wage of every region and wage area in force on a date, for choosing a worker's
      * wage on the issue screen. Keyed "Region|Area" (blank area for the whole region).
      *
-     * @return array<string, array{label: string, centavos: int, order: string, effective: string}>
+     * @return array<string, array{label: string, centavos: int, order: string, effective: string, second_centavos: int|null, second_from: string|null}>
      */
-    public function wageRates(string $date): array
+    public function wageRates(string $date, ?string $end = null): array
     {
         $rates = [];
+        $settled = HrDate::addDays($date, self::FIRST_WEEK);
 
-        foreach (WageOrder::query()->where('effective_on', '<=', $date)->orderByDesc('effective_on')->orderByDesc('daily_rate_centavos')->get() as $order) {
+        foreach (WageOrder::query()->where('effective_on', '<=', $settled)->orderByDesc('effective_on')->orderByDesc('daily_rate_centavos')->get() as $order) {
             $key = self::wageKey($order);
 
-            $rates[$key] ??= [
+            if (isset($rates[$key])) {
+                continue;
+            }
+
+            $next = $end !== null ? self::nextOrder($order, $settled, $end) : null;
+            $rates[$key] = [
                 'label' => $order->coverage,
                 'centavos' => (int) $order->daily_rate_centavos,
-                'order' => (string) $order->order_number,
+                'order' => (string) ($next?->order_number ?: $order->order_number),
                 'effective' => $order->effective_on->toDateString(),
+                'second_centavos' => $next ? (int) $next->daily_rate_centavos : null,
+                'second_from' => $next?->effective_on->toDateString(),
             ];
         }
 
